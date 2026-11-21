@@ -393,7 +393,10 @@ async function route(req, res) {
     return handler(req, res);
   }
 
-  if (method !== 'GET') return fail(res, 405, '方法不允许');
+  if (method !== 'GET') {
+    res.setHeader('allow', 'GET');
+    return fail(res, 405, '方法不允许');
+  }
   if (pathname === '/') return handlePage(req, res, currentUser(req) ? 'home.html' : 'login.html');
   if (pathname === '/login.html' || pathname === '/home.html') return handlePage(req, res, pathname.slice(1));
   if (await serveStatic(res, pathname)) return;

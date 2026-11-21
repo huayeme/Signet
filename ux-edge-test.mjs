@@ -206,3 +206,5 @@ db.close();
 const failed = results.filter(r => !r.ok);
 console.log(`\n合计 ${results.length} 项，通过 ${results.length - failed.length} 项，失败 ${failed.length} 项`);
 for (const item of failed) console.log(`- ${item.name}${item.detail ? ` → ${item.detail}` : ''}`);
+// 有失败必须让退出码非零，否则 CI 会把 FAIL 当成通过
+process.exit(failed.length ? 1 : 0);

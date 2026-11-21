@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-// 说明：demo 使用 Node 内置 node:sqlite，生产环境务必换成 MySQL/PostgreSQL 等，
-// 并给 users.ip、sessions.sid 建索引；这里保留最小表结构意在清晰。
+// 说明：demo 使用 Node 内置 node:sqlite，生产环境务必换成 MySQL/PostgreSQL 等。
+// 这里只建了必要的唯一键与 sessions(user_id) 索引；生产还应给 sessions(expires_at)
+// 加索引（过期清理会全表扫描）、并给 users 增加 ip / 最近登录时间等审计字段。
 
 export function openDatabase(file) {
   return import('node:sqlite').then(({ DatabaseSync }) => {

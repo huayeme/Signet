@@ -76,7 +76,7 @@ npm run test:security  # 安全回归，6 项
 npm run shot        # 可选：生成登录页与个人中心截图
 ```
 
-脚本使用本机已安装的 Chrome（Playwright `channel: 'chrome'`），截图与结果写入 `data/ux/`。服务不在默认端口时用 `BASE` 指定，例如 `$env:BASE='http://127.0.0.1:53003'`；若服务使用了自定义 `AUTH_DEMO_DB`，测试终端也要设置同一个值。
+脚本使用本机已安装的 Chrome（Playwright `channel: 'chrome'`），截图与结果写入 `data/ux/`（已 gitignore，不入库）。服务不在默认端口时用 `BASE` 指定，例如 `$env:BASE='http://127.0.0.1:53003'`；若服务使用了自定义 `AUTH_DEMO_DB`，测试终端也要设置同一个值。
 
 测试会在数据库里创建若干 `demo_*` / `ux_*` 临时账号，介意的话删掉 `data/auth-demo.db` 再跑即可。
 
@@ -105,7 +105,9 @@ npm run shot        # 可选：生成登录页与个人中心截图
 ## 上生产必须改的地方
 
 1. **HTTPS**：本示例监听 HTTP；线上必须套 TLS，并设 `AUTH_DEMO_COOKIE_SECURE=1`。
-2. **数据库**：演示用 `node:sqlite`，生产换 MySQL/PostgreSQL，并给 `sessions.sid`、`users.username` 建索引。
+2. **数据库**：演示用 `node:sqlite`，生产换 MySQL/PostgreSQL；`sessions.sid`、`users.username` 已是主键/唯一键，但要补 `sessions(expires_at)` 索引（过期清理会全表扫描）。
 3. **多实例**：会话与限流状态都在数据库，可直接水平扩展，不需要 sticky session。
 4. **口令库**：内置弱口令表只有十几条，生产应接入完整的泄漏口令库。
-5. **额外防护**：登录验证码、异常登录通知、敏感操作二次验证、WAF。
+5. **反向代理**：限流按 `req.socket.remoteAddress` 计，套 Nginx/负载均衡后所有人共用一个 IP（会互相连坐锁定）；必须由可信代理注入 `X-Forwarded-For` 并在应用侧显式信任后再取真实 IP。
+6. **CSRF**：现在是未绑定会话的双提交令牌，建议改成与 sid 绑定的 token，并给 Cookie 加 `__Host-` 前缀。
+7. **额外防护**：登录验证码、异常登录通知、敏感操作二次验证、WAF。
