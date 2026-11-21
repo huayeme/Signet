@@ -11,6 +11,10 @@ import {
 const db = await openDatabase(config.databaseFile);
 const now = () => Date.now();
 
+// 用户不存在时也跑一次同代价 bcrypt，避免通过响应时间枚举用户名。
+// 用真实 hash 而不是伪造字符串，否则 compare 会快速失败，反而泄露时间差。
+const dummyPasswordHash = await hashPassword(newSessionId());
+
 /* ---------------- 通用响应 ---------------- */
 
 function send(res, code, body, headers = {}) {
@@ -41,7 +45,16 @@ function parseCookies(header = '') {
   for (const part of header.split(';')) {
     const index = part.indexOf('=');
     if (index < 0) continue;
-    out[part.slice(0, index).trim()] = decodeURIComponent(part.slice(index + 1).trim());
+    const name = part.slice(0, index).trim();
+    if (!name) continue;
+    let value;
+    try {
+      value = decodeURIComponent(part.slice(index + 1).trim());
+    } catch {
+      // 畸形百分号编码按无效 cookie 处理，不能让整条请求变成 500
+      continue;
+    }
+    out[name] = value;
   }
   return out;
 }
@@ -150,24 +163,33 @@ function readJson(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
+    let settled = false;
+    const settle = (fn, value) => {
+      if (settled) return;
+      settled = true;
+      fn(value);
+    };
     req.on('data', chunk => {
+      if (settled) return;
       size += chunk.length;
       if (size > config.maxBodyBytes) {
-        reject(Object.assign(new Error('请求体过大'), { status: 413 }));
-        req.destroy();
+        // 不立即 destroy socket，否则 413 响应还没发出去连接就断了。
+        // 保留 data 监听继续丢弃后续数据，让 route 层把 413 写回客户端。
+        settle(reject, Object.assign(new Error('请求体过大'), { status: 413 }));
         return;
       }
       chunks.push(chunk);
     });
     req.on('end', () => {
+      if (settled) return;
       try {
         const text = Buffer.concat(chunks).toString('utf8');
-        resolve(text ? JSON.parse(text) : {});
+        settle(resolve, text ? JSON.parse(text) : {});
       } catch {
-        reject(Object.assign(new Error('请求体不是合法 JSON'), { status: 400 }));
+        settle(reject, Object.assign(new Error('请求体不是合法 JSON'), { status: 400 }));
       }
     });
-    req.on('error', reject);
+    req.on('error', error => settle(reject, error));
   });
 }
 
@@ -200,7 +222,13 @@ async function serveStatic(res, pathname) {
 }
 
 function normalizePublicPath(pathname) {
-  const decoded = decodeURIComponent(pathname);
+  let decoded;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    // 非法百分号编码（例如 /%E0%A4%A）按不存在的路径处理
+    return null;
+  }
   if (decoded.includes('\0')) return null;
   const relative = decoded === '/' ? 'login.html' : decoded.replace(/^\/+/, '');
   const resolved = path.resolve(config.publicDir, relative);
@@ -233,7 +261,11 @@ async function handleRegister(req, res) {
   if (db.prepare('SELECT 1 FROM users WHERE username = ?').get(name)) return fail(res, 409, '用户名已被占用');
 
   const hash = await hashPassword(password);
-  db.prepare('INSERT INTO users (username, password_hash, created_at) VALUES (?, ?, ?)').run(name, hash, now());
+  // 查重与 INSERT 之间有 await（bcrypt），并发同名注册可能同时通过上面的检查。
+  // 用 ON CONFLICT 让唯一约束原子地决定胜负，避免第二个请求变成 500。
+  const inserted = db.prepare(`INSERT INTO users (username, password_hash, created_at)
+    VALUES (?, ?, ?) ON CONFLICT(username) DO NOTHING`).run(name, hash, now());
+  if (!inserted.changes) return fail(res, 409, '用户名已被占用');
   consumeRegisterQuota(ip);
   return sendJson(res, 201, { ok: true, message: '注册成功，请登录' });
 }
@@ -259,7 +291,7 @@ async function handleLogin(req, res) {
     : null;
 
   // 用户不存在时也跑一次 bcrypt，避免通过响应时间枚举用户名
-  const hash = user?.password_hash ?? '$2b$12$invalidinvalidinvalidinvalidinv';
+  const hash = user?.password_hash ?? dummyPasswordHash;
   const matched = await verifyPassword(String(password ?? ''), hash);
 
   if (!user || !matched) {
@@ -372,8 +404,13 @@ const server = http.createServer((req, res) => {
   route(req, res).catch(error => {
     const status = error.status || 500;
     if (status === 500) console.error(error);
-    if (!res.headersSent) fail(res, status, status === 500 ? '服务器内部错误' : error.message);
-    else res.end();
+    if (!res.headersSent) {
+      // 请求体超限时提前响应，连接不再复用，避免客户端继续发送
+      if (status === 413) res.setHeader('connection', 'close');
+      fail(res, status, status === 500 ? '服务器内部错误' : error.message);
+    } else {
+      res.end();
+    }
   });
 });
 

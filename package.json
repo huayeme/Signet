@@ -12,6 +12,7 @@
     "verify": "node verify.mjs",
     "test:ux": "node ux-test.mjs",
     "test:edge": "node ux-edge-test.mjs",
+    "test:security": "node security-test.mjs",
     "shot": "node shot.mjs"
   },
   "dependencies": {
