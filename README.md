@@ -1,0 +1,109 @@
+# 认证演示：密码 + Session Cookie
+
+一个独立于 pi-web 的可运行示例，演示“密码认证 + 外围安全实践”的经典组合。项目自带 `package.json`，不依赖 pi-web 的目录结构或 `node_modules`。
+
+## 账号体系约定
+
+- **用户名**：3~20 位，仅 `A-Z a-z 0-9 _ . -`
+- **密码**：8~128 位，仅 ASCII 可见字符（字母、数字、常用符号），不含空格与中文
+- 明确拒绝中文的收益：避免多字节字符被 bcrypt 按字节截断，也避免全角/半角同形字造成的仿冒账号
+
+## 界面
+
+- 登录与注册是同一张卡片内的**两个页签**，不再上下堆叠；`#register` 可深链直达注册页签
+- 页签遵循 WAI-ARIA tabs 模式：方向键切换、`aria-selected`、各自独立的面板与提示区
+- 视觉为“清雅留白”：宣纸底、淡墨绿、细线分隔，标题用衬线体；支持深色模式、375px 窄屏与 `prefers-reduced-motion`
+- 注册成功会自动切回登录页签，并在登录面板再次给出成功提示
+
+## 包含的安全实践
+
+| 实践 | 实现位置 |
+| --- | --- |
+| SHA-256 预哈希 + bcrypt（代价因子 12），消除 72 字节截断 | `security.mjs` |
+| 密码策略：长度、字符集、非纯数字、非重复字符、弱口令表 | `security.mjs` |
+| 密码策略在服务端强制执行，前端只做即时提示 | `security.mjs` / `public/login.js` |
+| 会话存服务端，Cookie 只存随机 sid | `server.mjs` `createSession` |
+| Cookie 安全属性：HttpOnly / SameSite=Lax | `server.mjs` `cookie()` |
+| CSRF 双提交令牌（登录、注册、登出都校验） | `server.mjs` `checkCsrf()` |
+| 登录失败限流：第 5 次失败锁定 15 分钟 | `server.mjs` `recordFailure()` |
+| 注册限流：同一 IP 每小时最多 10 个账号 | `server.mjs` `registerQuotaRemaining()` |
+| 防用户名枚举（用户不存在也跑一次 bcrypt） | `server.mjs` `handleLogin` |
+| 未支持的方法返回 405 并带 Allow | `server.mjs` `route()` |
+| 请求体上限、静态文件路径穿越防护、CSP 等安全响应头 | `server.mjs` |
+
+## 接口
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/me` | 当前用户、CSRF token、锁定剩余毫秒 |
+| GET | `/api/profile` | 当前用户资料，未登录 401 |
+| POST | `/api/register` | 注册，需 CSRF |
+| POST | `/api/login` | 登录，需 CSRF；429 时返回 `retryAfter` 秒数 |
+| POST | `/api/logout` | 退出，需 CSRF |
+| POST | `/api/debug/reset-attempts` | 仅 `AUTH_DEMO_TEST=1` 时可用，测试用 |
+
+## 运行
+
+需要 Node.js 22.5+（使用 `node:sqlite`）。
+
+```bash
+npm install
+npm start
+# 打开 http://127.0.0.1:53001
+```
+
+数据存 `data/auth-demo.db`（已 gitignore），删掉即可重置。
+
+## 验证
+
+测试脚本要求服务以测试模式启动（`/api/debug/reset-attempts` 只在 `AUTH_DEMO_TEST=1` 时开放）：
+
+```bash
+# Windows PowerShell
+$env:AUTH_DEMO_TEST='1'; npm start
+
+# macOS / Linux
+AUTH_DEMO_TEST=1 npm start
+```
+
+另开一个终端：
+
+```bash
+npm run verify      # 基础端到端，22 项
+npm run test:ux     # 浏览器体验实测，64 项
+npm run test:edge   # 边界与异常，30 项
+npm run shot        # 可选：生成登录页与个人中心截图
+```
+
+脚本使用本机已安装的 Chrome（Playwright `channel: 'chrome'`），截图与结果写入 `data/ux/`。服务不在默认端口时用 `BASE` 指定，例如 `$env:BASE='http://127.0.0.1:53003'`；若服务使用了自定义 `AUTH_DEMO_DB`，测试终端也要设置同一个值。
+
+测试会在数据库里创建若干 `demo_*` / `ux_*` 临时账号，介意的话删掉 `data/auth-demo.db` 再跑即可。
+
+覆盖的关键点：未登录拦截、弱密码与非法字符拒绝、确认密码不一致、显示/隐藏密码、强度提示、
+页签切换与深链、锁定倒计时（刷新后仍生效）、长密码不被截断、会话过期、多设备并存、
+连点只建一个会话、移动端与深色模式、CSRF、注册限流、405 语义、路径穿越。
+
+## 配置（环境变量）
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `AUTH_DEMO_PORT` | 53001 | 端口 |
+| `AUTH_DEMO_HOST` | 127.0.0.1 | 监听地址 |
+| `AUTH_DEMO_DB` | 数据目录下 db | 数据库路径 |
+| `AUTH_DEMO_BCRYPT_ROUNDS` | 12 | bcrypt 代价因子 |
+| `AUTH_DEMO_PASSWORD_MIN` / `_MAX` | 8 / 128 | 密码长度范围 |
+| `AUTH_DEMO_SESSION_TTL_MIN` | 10080 | 会话有效期（分钟） |
+| `AUTH_DEMO_LOGIN_MAX_FAILURES` | 5 | 窗口期内失败次数上限 |
+| `AUTH_DEMO_LOGIN_LOCK_MIN` | 15 | 锁定时长（分钟） |
+| `AUTH_DEMO_REGISTER_MAX` | 10 | 每窗口期最多注册账号数 |
+| `AUTH_DEMO_REGISTER_WINDOW_MIN` | 60 | 注册限流窗口（分钟） |
+| `AUTH_DEMO_COOKIE_SECURE` | 0 | 设为 `1` 时 Cookie 加 `Secure`（HTTPS 部署必须开启） |
+| `AUTH_DEMO_TEST` | 0 | 设为 `1` 才开放测试用限流重置接口 |
+
+## 上生产必须改的地方
+
+1. **HTTPS**：本示例监听 HTTP；线上必须套 TLS，并设 `AUTH_DEMO_COOKIE_SECURE=1`。
+2. **数据库**：演示用 `node:sqlite`，生产换 MySQL/PostgreSQL，并给 `sessions.sid`、`users.username` 建索引。
+3. **多实例**：会话与限流状态都在数据库，可直接水平扩展，不需要 sticky session。
+4. **口令库**：内置弱口令表只有十几条，生产应接入完整的泄漏口令库。
+5. **额外防护**：登录验证码、异常登录通知、敏感操作二次验证、WAF。

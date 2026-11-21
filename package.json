@@ -1,0 +1,23 @@
+{
+  "name": "auth-demo",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "密码 + 服务端 Session Cookie 的独立认证演示",
+  "engines": {
+    "node": ">=22.5"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "verify": "node verify.mjs",
+    "test:ux": "node ux-test.mjs",
+    "test:edge": "node ux-edge-test.mjs",
+    "shot": "node shot.mjs"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3"
+  },
+  "devDependencies": {
+    "playwright": "^1.64.1"
+  }
+}

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>个人中心 · 认证演示</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/home.js" defer></script>
+</head>
+<body>
+  <main class="shell">
+    <section class="card">
+      <header class="card-head">
+        <p class="eyebrow">已登录</p>
+        <h1>个人中心</h1>
+        <p class="lede">会话保存在服务端，Cookie 只带随机编号</p>
+      </header>
+
+      <dl class="profile">
+        <dt>用户名</dt><dd id="username">…</dd>
+        <dt>用户 ID</dt><dd id="userId">…</dd>
+        <dt>注册时间</dt><dd id="createdAt">…</dd>
+      </dl>
+
+      <button id="logout" class="ghost" type="button">退出登录</button>
+      <p id="message" class="message" role="status"></p>
+    </section>
+
+    <p class="page-foot">本地演示 · 数据仅保存在这台机器</p>
+  </main>
+</body>
+</html>
