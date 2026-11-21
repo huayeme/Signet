@@ -3,6 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f5f5f7">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000">
   <title>登录 · 认证演示</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
@@ -14,7 +17,7 @@
       <header class="card-head">
         <p class="eyebrow">认证演示</p>
         <h1 id="card-title">登录</h1>
-        <p class="lede">密码 + 服务端会话 + 预哈希 bcrypt</p>
+        <p class="lede" id="card-lede">欢迎回来，使用你的账号继续</p>
       </header>
 
       <div class="tabs" role="tablist" aria-label="登录或注册">

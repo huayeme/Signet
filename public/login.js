@@ -9,6 +9,7 @@ const registerPanel = document.getElementById('panel-register');
 const tabLogin = document.getElementById('tab-login');
 const tabRegister = document.getElementById('tab-register');
 const cardTitle = document.getElementById('card-title');
+const cardLede = document.getElementById('card-lede');
 const strengthEl = document.getElementById('strength');
 const strengthBar = strengthEl.querySelector('.strength-bar');
 const strengthText = strengthEl.querySelector('.strength-text');
@@ -70,6 +71,7 @@ function selectTab(name, { focusTab = false, updateHash = true } = {}) {
   tabLogin.tabIndex = isRegister ? -1 : 0;
   tabRegister.tabIndex = isRegister ? 0 : -1;
   cardTitle.textContent = isRegister ? '创建账号' : '登录';
+  cardLede.textContent = isRegister ? '创建账号，只需几秒' : '欢迎回来，使用你的账号继续';
   document.title = `${cardTitle.textContent} · 认证演示`;
   if (updateHash) history.replaceState(null, '', isRegister ? '#register' : '#login');
   if (focusTab) (isRegister ? tabRegister : tabLogin).focus();
