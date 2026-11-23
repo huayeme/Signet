@@ -9,7 +9,6 @@ const registerPanel = document.getElementById('panel-register');
 const tabLogin = document.getElementById('tab-login');
 const tabRegister = document.getElementById('tab-register');
 const cardTitle = document.getElementById('card-title');
-const cardLede = document.getElementById('card-lede');
 const strengthEl = document.getElementById('strength');
 const strengthBar = strengthEl.querySelector('.strength-bar');
 const strengthText = strengthEl.querySelector('.strength-text');
@@ -77,8 +76,7 @@ function selectTab(name, { focusTab = false, updateHash = true } = {}) {
   tabLogin.tabIndex = isRegister ? -1 : 0;
   tabRegister.tabIndex = isRegister ? 0 : -1;
   cardTitle.textContent = isRegister ? 'Create an account' : 'Sign in';
-  cardLede.textContent = isRegister ? 'It only takes a few seconds.' : 'Welcome back. Sign in to continue.';
-  document.title = `${cardTitle.textContent} | Auth Demo`;
+  document.title = cardTitle.textContent;
   if (updateHash) history.replaceState(null, '', isRegister ? '#register' : '#login');
   if (focusTab) (isRegister ? tabRegister : tabLogin).focus();
 }
