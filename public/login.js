@@ -1,4 +1,4 @@
-// 登录/注册页脚本：页签切换、CSRF 双提交令牌、强度提示、锁定倒计时。
+// Auth page: tabs, double-submit CSRF tokens, password strength, and lockout timers.
 
 const loginMsg = document.getElementById('message');
 const registerMsg = document.getElementById('register-message');
@@ -20,11 +20,17 @@ const weakPasswords = new Set([
   'a1234567', 'qq123456', 'aa123456', '1qaz2wsx', 'zxcvbnm1', 'passw0rd',
 ]);
 
-// 与服务端一致：账号体系只用 ASCII 可见字符
+// Match the server's ASCII-only rules.
 const USERNAME_PATTERN = /^[A-Za-z0-9_.-]{3,20}$/;
 const PASSWORD_PATTERN = /^[!-~]+$/;
 
+const loginUsername = loginForm.querySelector('input[name=username]');
+const loginSubmit = loginForm.querySelector('button[type=submit]');
+const lockStorageKey = 'auth-demo:login-lock';
 let lockTimer = null;
+let loginWait = null;
+let showingWait = false;
+let loginPending = false;
 
 function show(target, text, type = '') {
   const el = target === 'register' ? registerMsg : loginMsg;
@@ -60,7 +66,7 @@ function lock(form, locked) {
   for (const element of form.elements) element.disabled = locked;
 }
 
-/* ---------------- 页签 ---------------- */
+/* ---------------- Tabs ---------------- */
 
 function selectTab(name, { focusTab = false, updateHash = true } = {}) {
   const isRegister = name === 'register';
@@ -70,9 +76,9 @@ function selectTab(name, { focusTab = false, updateHash = true } = {}) {
   tabRegister.setAttribute('aria-selected', String(isRegister));
   tabLogin.tabIndex = isRegister ? -1 : 0;
   tabRegister.tabIndex = isRegister ? 0 : -1;
-  cardTitle.textContent = isRegister ? '创建账号' : '登录';
-  cardLede.textContent = isRegister ? '创建账号，只需几秒' : '欢迎回来，使用你的账号继续';
-  document.title = `${cardTitle.textContent} · 认证演示`;
+  cardTitle.textContent = isRegister ? 'Create an account' : 'Sign in';
+  cardLede.textContent = isRegister ? 'It only takes a few seconds.' : 'Welcome back. Sign in to continue.';
+  document.title = `${cardTitle.textContent} | Auth Demo`;
   if (updateHash) history.replaceState(null, '', isRegister ? '#register' : '#login');
   if (focusTab) (isRegister ? tabRegister : tabLogin).focus();
 }
@@ -101,7 +107,7 @@ document.querySelectorAll('[data-tab]').forEach(button => {
   });
 });
 
-// 左右方向键切换（WAI-ARIA tabs 模式），焦点留在页签上
+// Keep focus on the tabs when switching with the arrow keys (WAI-ARIA tabs pattern).
 for (const [tab, otherName] of [[tabLogin, 'register'], [tabRegister, 'login']]) {
   tab.addEventListener('keydown', event => {
     if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
@@ -114,16 +120,16 @@ window.addEventListener('hashchange', () => {
   selectTab(location.hash === '#register' ? 'register' : 'login', { updateHash: false });
 });
 
-/* ---------------- 强度提示 ---------------- */
+/* ---------------- Password strength ---------------- */
 
 function describeStrength(password) {
   if (!password) return null;
-  if (!PASSWORD_PATTERN.test(password)) return { level: 'weak', text: '只能用英文和符号' };
-  if (password.length < 8) return { level: 'weak', text: `还差 ${8 - password.length} 位` };
-  if (/^\d+$/.test(password)) return { level: 'weak', text: '不能是纯数字' };
-  if (new Set(password).size === 1) return { level: 'weak', text: '不能全是同一字符' };
-  if (weakPasswords.has(password.toLowerCase())) return { level: 'weak', text: '过于常见' };
-  return password.length >= 12 ? { level: 'strong', text: '够强' } : { level: 'medium', text: '可用' };
+  if (!PASSWORD_PATTERN.test(password)) return { level: 'weak', text: 'Use only ASCII letters, numbers, and symbols.' };
+  if (password.length < 8) return { level: 'weak', text: `Add ${8 - password.length} more.` };
+  if (/^\d+$/.test(password)) return { level: 'weak', text: 'Cannot contain only digits.' };
+  if (new Set(password).size === 1) return { level: 'weak', text: 'Cannot repeat a single character.' };
+  if (weakPasswords.has(password.toLowerCase())) return { level: 'weak', text: 'Too common.' };
+  return password.length >= 12 ? { level: 'strong', text: 'Strong' } : { level: 'medium', text: 'Fair' };
 }
 
 function renderStrength(password) {
@@ -139,44 +145,59 @@ function renderStrength(password) {
   strengthText.textContent = info.text;
 }
 
-/* ---------------- 锁定倒计时 ---------------- */
+/* ---------------- Lockout countdown ---------------- */
 
 function formatWait(seconds) {
-  if (seconds < 60) return `${seconds} 秒`;
+  if (seconds < 60) return `${seconds}s`;
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-// 文案里用“分/秒”，比 14:58 更好读
+// Use readable units in the message and a compact timer on the button.
 function describeWait(seconds) {
-  if (seconds < 60) return `${seconds} 秒`;
+  if (seconds < 60) return `${seconds}s`;
   const minutes = Math.floor(seconds / 60);
   const rest = seconds % 60;
-  return rest ? `${minutes} 分 ${rest} 秒` : `${minutes} 分钟`;
+  return rest ? `${minutes}m ${rest}s` : `${minutes}m`;
 }
 
-function startLockCountdown(seconds) {
-  if (lockTimer) clearInterval(lockTimer);
-  let remaining = Math.max(0, Math.ceil(seconds));
-  const submit = loginForm.querySelector('button[type=submit]');
-  const paint = () => {
-    if (remaining <= 0) {
-      clearInterval(lockTimer);
-      lockTimer = null;
-      submit.disabled = false;
-      submit.textContent = '登录';
-      show('login', '可以重新尝试了', 'success');
-      return;
-    }
-    submit.disabled = true;
-    submit.textContent = `请等待 ${formatWait(remaining)}`;
-    show('login', `尝试次数过多，请 ${describeWait(remaining)}后再试`, 'error');
-    remaining -= 1;
-  };
-  paint();
-  lockTimer = setInterval(paint, 1000);
+function saveLoginWait(wait) {
+  try {
+    if (wait) sessionStorage.setItem(lockStorageKey, JSON.stringify(wait));
+    else sessionStorage.removeItem(lockStorageKey);
+  } catch { /* Keep the countdown in memory if storage is unavailable. */ }
 }
 
-/* ---------------- 交互 ---------------- */
+function paintLoginWait() {
+  const remaining = loginWait ? Math.ceil((loginWait.until - Date.now()) / 1000) : 0;
+  if (remaining <= 0 && loginWait) {
+    clearInterval(lockTimer);
+    lockTimer = null;
+    loginWait = null;
+    saveLoginWait(null);
+  }
+  if (loginPending) return;
+  const active = Boolean(loginWait && (loginWait.scope === 'ip' || loginWait.account === loginUsername.value.trim()));
+  loginSubmit.disabled = active;
+  loginSubmit.textContent = active ? `Wait ${formatWait(remaining)}` : 'Sign in';
+  if (active) {
+    const subject = loginWait.scope === 'ip' ? 'Too many sign-in requests from this network' : 'Too many attempts for this account';
+    show('login', `${subject}. Try again in ${describeWait(remaining)}.`, 'error');
+  } else if (showingWait) {
+    show('login', remaining > 0 ? '' : 'You can try again now.', remaining > 0 ? '' : 'success');
+  }
+  showingWait = active;
+}
+
+function startLockCountdown(wait) {
+  clearInterval(lockTimer);
+  loginWait = wait;
+  lockTimer = setInterval(paintLoginWait, 1000);
+  paintLoginWait();
+}
+
+loginUsername.addEventListener('input', paintLoginWait);
+
+/* ---------------- Form interactions ---------------- */
 
 document.querySelectorAll('.toggle').forEach(button => {
   button.addEventListener('click', () => {
@@ -184,8 +205,8 @@ document.querySelectorAll('.toggle').forEach(button => {
     const input = form.querySelector('input[name=password]');
     const visible = input.type === 'text';
     input.type = visible ? 'password' : 'text';
-    button.textContent = visible ? '显示' : '隐藏';
-    button.setAttribute('aria-label', visible ? '显示密码' : '隐藏密码');
+    button.textContent = visible ? 'Show' : 'Hide';
+    button.setAttribute('aria-label', visible ? 'Show password' : 'Hide password');
     button.setAttribute('aria-pressed', String(!visible));
     input.focus();
   });
@@ -197,78 +218,88 @@ registerForm.querySelector('input[name=password]').addEventListener('input', eve
 
 loginForm.addEventListener('submit', async event => {
   event.preventDefault();
+  if (loginPending || loginSubmit.disabled) return;
   const { username, password } = Object.fromEntries(new FormData(loginForm));
+  loginPending = true;
   lock(loginForm, true);
-  show('login', '登录中…');
+  show('login', 'Signing in…');
   try {
     const { ok, status, data } = await post('/api/login', { username, password });
-    if (status === 429 && data.retryAfter) {
-      lock(loginForm, false);
-      startLockCountdown(data.retryAfter);
+    if (status === 429 && data.retryAfter > 0) {
+      const wait = { scope: data.scope, account: username.trim(), until: Date.now() + data.retryAfter * 1000 };
+      saveLoginWait(wait);
+      startLockCountdown(wait);
       return;
     }
-    if (!ok) return show('login', data.message || '登录失败', 'error');
-    show('login', '登录成功，正在跳转…', 'success');
+    if (!ok) return show('login', data.message || 'Could not sign in.', 'error');
+    show('login', 'Signed in. Redirecting…', 'success');
     location.href = '/home.html';
   } catch {
-    show('login', '网络异常，请稍后再试', 'error');
+    show('login', 'Network error. Try again later.', 'error');
   } finally {
-    if (!lockTimer) lock(loginForm, false);
+    loginPending = false;
+    lock(loginForm, false);
+    paintLoginWait();
   }
 });
 
 registerForm.addEventListener('submit', async event => {
   event.preventDefault();
   const { username, password, confirm } = Object.fromEntries(new FormData(registerForm));
-  // 本地先挡一遍明显不合规的输入，省一次往返；服务端仍会再校验
+  // Reject invalid input before sending it; the server still validates it.
   if (!USERNAME_PATTERN.test(username.trim())) {
-    show('register', '用户名需 3~20 位，只能用字母、数字、下划线、点或短横线', 'error');
+    show('register', 'Username must be 3–20 characters: letters, numbers, underscores, periods, or hyphens.', 'error');
     registerForm.querySelector('input[name=username]').focus();
     return;
   }
   if (!PASSWORD_PATTERN.test(password)) {
-    show('register', '密码只能包含字母、数字和常用符号（不支持空格和中文）', 'error');
+    show('register', 'Use only ASCII letters, numbers, and symbols. Spaces are not allowed.', 'error');
     registerForm.querySelector('input[name=password]').focus();
     return;
   }
   if (password.length < 8) {
-    show('register', '密码至少 8 位', 'error');
+    show('register', 'Password must be at least 8 characters.', 'error');
     registerForm.querySelector('input[name=password]').focus();
     return;
   }
   if (password !== confirm) {
-    show('register', '两次输入的密码不一致', 'error');
+    show('register', 'Passwords do not match.', 'error');
     registerForm.querySelector('input[name=confirm]').focus();
     return;
   }
   lock(registerForm, true);
-  show('register', '注册中…');
+  show('register', 'Creating account…');
   try {
     const { ok, data } = await post('/api/register', { username, password });
-    if (!ok) return show('register', data.message || '注册失败', 'error');
-    show('register', '注册成功，请用刚才的账号登录', 'success');
+    if (!ok) return show('register', data.message || 'Could not create your account.', 'error');
+    show('register', 'Account created. Sign in with your new account.', 'success');
     registerForm.reset();
     renderStrength('');
-    loginForm.querySelector('input[name=username]').value = username;
+    loginUsername.value = username.trim();
     selectTab('login', { updateHash: true });
-    // 注册面板已隐藏，成功提示要在登录面板再给一次，否则用户看不到反馈
-    show('login', '注册成功，请输入密码登录', 'success');
+    paintLoginWait();
+    // Show confirmation in the sign-in panel after hiding the registration panel.
+    if (!showingWait) show('login', 'Account created. Enter your password to sign in.', 'success');
     loginForm.querySelector('input[name=password]').focus();
   } catch {
-    show('register', '网络异常，请稍后再试', 'error');
+    show('register', 'Network error. Try again later.', 'error');
   } finally {
     lock(registerForm, false);
   }
 });
 
-/* ---------------- 初始化 ---------------- */
+/* ---------------- Initialization ---------------- */
 
 initTab();
 
-ensureCsrf()
-  .then(async () => {
-    const res = await fetch('/api/me', { credentials: 'same-origin' });
-    const data = await res.json().catch(() => ({}));
-    if (data.lockRemainingMs > 0) startLockCountdown(data.lockRemainingMs / 1000);
-  })
-  .catch(() => {});
+try {
+  const wait = JSON.parse(sessionStorage.getItem(lockStorageKey));
+  if (wait?.until > Date.now()) {
+    if (wait.scope === 'account' && !loginUsername.value) loginUsername.value = wait.account;
+    startLockCountdown(wait);
+  } else {
+    saveLoginWait(null);
+  }
+} catch { /* If storage is unavailable, use the server's next sign-in response. */ }
+
+ensureCsrf().catch(() => {});

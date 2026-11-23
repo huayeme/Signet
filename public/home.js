@@ -1,4 +1,4 @@
-// 个人中心：从 /api/me 加载会话信息；退出登录需带 CSRF header。
+// Profile: load the session from /api/me and send the CSRF header when signing out.
 
 function csrfToken() {
   return document.cookie
@@ -23,7 +23,7 @@ async function load() {
   }
   document.getElementById('username').textContent = data.user.username;
   document.getElementById('userId').textContent = data.user.id;
-  document.getElementById('createdAt').textContent = new Date(data.user.createdAt).toLocaleString('zh-CN');
+  document.getElementById('createdAt').textContent = new Date(data.user.createdAt).toLocaleString('en-US');
 }
 
 document.getElementById('logout').addEventListener('click', async event => {
@@ -35,8 +35,8 @@ document.getElementById('logout').addEventListener('click', async event => {
     headers: { 'x-csrf-token': csrfToken() },
   });
   if (res.ok) return location.replace('/login.html');
-  show('退出失败，请刷新后重试', 'error');
+  show('Could not sign out. Refresh the page and try again.', 'error');
   button.disabled = false;
 });
 
-load().catch(() => show('加载失败，请刷新重试', 'error'));
+load().catch(() => show('Could not load your profile. Refresh the page and try again.', 'error'));

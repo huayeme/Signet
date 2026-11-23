@@ -1,9 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-// 说明：demo 使用 Node 内置 node:sqlite，生产环境务必换成 MySQL/PostgreSQL 等。
-// 这里只建了必要的唯一键与 sessions(user_id) 索引；生产还应给 sessions(expires_at)
-// 加索引（过期清理会全表扫描）、并给 users 增加 ip / 最近登录时间等审计字段。
+// This demo uses Node's built-in node:sqlite. Consider MySQL or PostgreSQL for production.
+// This demo creates the required unique keys and a sessions(user_id) index.
+// In production, index sessions(expires_at) for cleanup and consider adding login audit fields.
 
 export function openDatabase(file) {
   return import('node:sqlite').then(({ DatabaseSync }) => {
@@ -24,11 +24,16 @@ export function openDatabase(file) {
         created_at INTEGER NOT NULL,
         expires_at INTEGER NOT NULL
       );
-      CREATE TABLE IF NOT EXISTS login_attempts (
-        ip         TEXT    PRIMARY KEY,
-        failures   INTEGER NOT NULL,
-        first_at   INTEGER NOT NULL,
+      CREATE TABLE IF NOT EXISTS login_account_attempts (
+        username     TEXT    PRIMARY KEY,
+        failures     INTEGER NOT NULL,
+        first_at     INTEGER NOT NULL,
         locked_until INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE TABLE IF NOT EXISTS login_ip_attempts (
+        ip           TEXT    PRIMARY KEY,
+        count        INTEGER NOT NULL,
+        expires_at   INTEGER NOT NULL
       );
       CREATE TABLE IF NOT EXISTS register_attempts (
         ip       TEXT    PRIMARY KEY,

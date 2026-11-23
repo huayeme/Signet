@@ -15,28 +15,30 @@ export const config = {
   databaseFile: env.AUTH_DEMO_DB || path.join(DIR, 'data', 'auth-demo.db'),
   publicDir: path.join(DIR, 'public'),
 
-  // 密码：bcrypt 代价因子，12 在现代机器上约 200~300ms，兼顾安全与响应
-  // 长度按字符计；bcrypt 的 72 字节限制已由 SHA-256 预哈希消除
+  // Passwords: bcrypt cost 12 balances security and response time.
+  // Length is measured in characters; SHA-256 prehashing avoids bcrypt's 72-byte limit.
   bcryptRounds: int('AUTH_DEMO_BCRYPT_ROUNDS', 12),
   passwordMinLength: int('AUTH_DEMO_PASSWORD_MIN', 8),
   passwordMaxLength: int('AUTH_DEMO_PASSWORD_MAX', 128),
 
-  // 会话
+  // Sessions
   sessionCookie: 'sid',
   sessionTtlMs: int('AUTH_DEMO_SESSION_TTL_MIN', 60 * 24 * 7) * 60 * 1000,
   cookieSecure: env.AUTH_DEMO_COOKIE_SECURE === '1',
   csrfCookie: 'csrf',
   csrfHeader: 'x-csrf-token',
 
-  // 防暴力破解：同一 IP 在窗口期内失败 N 次即锁定
+  // Count failures per account; cap total attempts per IP in a separate short window.
   loginWindowMs: int('AUTH_DEMO_LOGIN_WINDOW_SEC', 15 * 60) * 1000,
   loginMaxFailures: int('AUTH_DEMO_LOGIN_MAX_FAILURES', 5),
-  loginLockMs: int('AUTH_DEMO_LOGIN_LOCK_MIN', 15) * 60 * 1000,
+  loginLockMs: int('AUTH_DEMO_LOGIN_LOCK_MIN', 5) * 60 * 1000,
+  loginIpWindowMs: 60 * 1000,
+  loginIpMax: 60,
 
-  // 注册限流：同一 IP 在窗口期内最多注册 N 个账号
+  // Limit the number of registrations per IP within the configured window.
   registerWindowMs: int('AUTH_DEMO_REGISTER_WINDOW_MIN', 60) * 60 * 1000,
   registerMaxPerWindow: int('AUTH_DEMO_REGISTER_MAX', 10),
 
-  // 请求体上限，防止大包攻击
+  // Maximum request body size.
   maxBodyBytes: int('AUTH_DEMO_MAX_BODY_BYTES', 8 * 1024),
 };

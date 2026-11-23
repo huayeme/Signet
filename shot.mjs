@@ -1,4 +1,4 @@
-// 截取登录页与个人中心页，用于确认视觉呈现
+// Capture the sign-in and profile pages for visual review.
 import { chromium } from 'playwright';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +11,7 @@ const pass = 'Secret1234';
 
 const browser = await chromium.launch({ channel: 'chrome' });
 
-// 验证脚本中的暴力破解测试可能锁定了本机 IP，先清空限流记录
+// Clear rate limits left by verification runs.
 await fetch(BASE + '/api/debug/reset-attempts', { method: 'POST' });
 
 const context = await browser.newContext({ viewport: { width: 900, height: 720 }, deviceScaleFactor: 2 });
@@ -26,7 +26,7 @@ await page.fill('#register-form [name=username]', user);
 await page.fill('#register-form [name=password]', pass);
 await page.fill('#register-form [name=confirm]', pass);
 await page.click('#register-form button[type=submit]');
-await page.waitForFunction(() => document.getElementById('register-message').textContent.includes('注册成功'));
+await page.waitForFunction(() => document.getElementById('register-message').textContent.includes('Account created'));
 
 await page.fill('#login-form [name=username]', user);
 await page.fill('#login-form [name=password]', pass);
@@ -37,4 +37,4 @@ await page.waitForTimeout(200);
 await page.screenshot({ path: path.join(DATA, 'shot-home.png') });
 
 await browser.close();
-console.log('截图完成：' + user);
+console.log(`Screenshots saved for: ${user}`);

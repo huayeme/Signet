@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "密码 + 服务端 Session Cookie 的独立认证演示",
+  "description": "Standalone password and server-side session authentication demo",
   "engines": {
     "node": ">=22.5"
   },

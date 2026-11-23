@@ -3,7 +3,7 @@ data/*.db
 data/*.db-shm
 data/*.db-wal
 data/*.db-journal
-# 测试每次运行都会重写截图与报告，不入库，避免刷出无意义 diff
+# Ignore generated test screenshots and reports.
 data/ux/
 .env
 *.log

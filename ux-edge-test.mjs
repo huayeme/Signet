@@ -1,4 +1,4 @@
-// 补充实测：极端输入、重复提交、边界长度、返回键、XSS 等
+// Browser edge cases: input bounds, repeat submissions, Back navigation, and XSS.
 import { chromium } from 'playwright';
 import crypto from 'node:crypto';
 import path from 'node:path';
@@ -18,8 +18,8 @@ const { DatabaseSync } = await import('node:sqlite');
 const dbPath = process.env.AUTH_DEMO_DB || path.join(DIR, 'data', 'auth-demo.db');
 const db = new DatabaseSync(dbPath);
 
-// 3 位用户名只有 1296 种组合，持久化数据库里跑多次后容易撞名；
-// 生成一个库里不存在的名字，保证边界用例可重复执行。
+// The short username generator has a small namespace and may collide across runs.
+// Pick an unused name so the boundary tests are repeatable.
 function freeName(length) {
   const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
   for (;;) {
@@ -29,7 +29,7 @@ function freeName(length) {
 }
 
 const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'chrome' });
-const context = await browser.newContext({ viewport: { width: 900, height: 760 }, locale: 'zh-CN' });
+const context = await browser.newContext({ viewport: { width: 900, height: 760 }, locale: 'en-US' });
 const page = await context.newPage();
 
 async function apiRegister(user, password) {
@@ -56,49 +56,49 @@ async function apiLogin(user, password) {
 await reset();
 await page.goto(BASE + '/login.html');
 
-// 1. 用户名边界（名字唯一，避免与历史数据冲突）
+// 1. Username bounds (use unique names to avoid collisions with previous runs).
 const nameCases = [
-  ['2 位', 'ab', false],
-  ['3 位', freeName(3), true],
-  ['20 位', (`u${tag}x`.padEnd(20, 'y')).slice(0, 20), true],
-  ['21 位', 'a'.repeat(21), false],
-  ['含空格', 'a b c', false],
-  ['含特殊字符', 'ab<script>', false],
-  ['含中文', '郭小林', false],
-  ['点与短横线', `a.b-c_${tag.slice(-3)}`, true],
-  ['含 @ 符号', 'ab@cd', false],
+  ['2 characters', 'ab', false],
+  ['3 characters', freeName(3), true],
+  ['20 characters', (`u${tag}x`.padEnd(20, 'y')).slice(0, 20), true],
+  ['21 characters', 'a'.repeat(21), false],
+  ['with spaces', 'a b c', false],
+  ['with markup characters', 'ab<script>', false],
+  ['with CJK characters', '\u90ED\u5C0F\u6797', false],
+  ['with periods and hyphens', `a.b-c_${tag.slice(-3)}`, true],
+  ['with an @ sign', 'ab@cd', false],
 ];
 for (const [label, name, shouldPass] of nameCases) {
   const r = await apiRegister(name, 'Secret1234');
   const passed = r.status === 201;
-  record(`用户名 ${label}`, passed === shouldPass, `HTTP ${r.status} ${r.body.message ?? ''}`);
+  record(`Username ${label}`, passed === shouldPass, `HTTP ${r.status} ${r.body.message ?? ''}`);
 }
-// 2. 用户名首尾空格：trim 后入库
+// 2. Trim whitespace around usernames before storing them.
 const r1 = await apiRegister(` trimedge${tag} `, 'Secret1234');
 const loginTrim = await apiLogin(`trimedge${tag}`, 'Secret1234');
-record('用户名首尾空格被规范为去空格账号', r1.status === 201 && loginTrim.status === 200, `注册 ${r1.status} / 登录 ${loginTrim.status}`);
+record('Leading and trailing whitespace is removed from usernames', r1.status === 201 && loginTrim.status === 200, `Register ${r1.status} / sign in ${loginTrim.status}`);
 
-// 3. 密码边界
+// 3. Password bounds.
 const pwdCases = [
-  ['恰好 8 位', 'Zq7Lm2Pk', true],
-  ['7 位', 'Abc1234', false],
-  ['含中文', '中文密码测试中文', false],
-  ['含空格', 'Abc 1234', false],
-  ['含常用符号', 'Zq7!m2@P', true],
-  ['常见弱口令', 'password1', false],
-  ['全相同字符', 'zzzzzzzz', false],
+  ['exactly 8 characters', 'Zq7Lm2Pk', true],
+  ['7 characters', 'Abc1234', false],
+  ['with CJK characters', '\u4E2D\u6587\u5BC6\u7801\u6D4B\u8BD5\u4E2D\u6587', false],
+  ['with spaces', 'Abc 1234', false],
+  ['with ASCII symbols', 'Zq7!m2@P', true],
+  ['common weak password', 'password1', false],
+  ['one repeated character', 'zzzzzzzz', false],
 ];
 for (const [index, [label, pwd, shouldPass]] of pwdCases.entries()) {
   const r = await apiRegister(`pwcase${index}_${tag}`, pwd);
-  record(`密码 ${label}`, (r.status === 201) === shouldPass, `HTTP ${r.status} ${r.body.message ?? ''}`);
+  record(`Password ${label}`, (r.status === 201) === shouldPass, `HTTP ${r.status} ${r.body.message ?? ''}`);
 }
-// 密码不允许空格：带空格直接拒绝，不存在“首尾空格被吃掉”的歧义
+// Reject passwords containing spaces rather than trimming them.
 await reset();
 const spaceUser = `sp_${tag}`;
 const spaceReg = await apiRegister(spaceUser, ' Abc1234 ');
-record('带空格的密码被拒绝', spaceReg.status === 400, `HTTP ${spaceReg.status} ${spaceReg.body.message ?? ''}`);
+record('Passwords containing spaces are rejected', spaceReg.status === 400, `HTTP ${spaceReg.status} ${spaceReg.body.message ?? ''}`);
 
-// 4. 单账号并发登录：多个会话并存
+// 4. Concurrent logins for one account can create separate sessions.
 await reset();
 const multiUser = `multi_${tag}`;
 await apiRegister(multiUser, 'Secret1234');
@@ -116,8 +116,8 @@ for (const ctx of [c1, c2]) {
   }, multiUser);
 }
 const sessionCount = db.prepare('SELECT COUNT(*) AS n FROM sessions s JOIN users u ON u.id = s.user_id WHERE u.username = ?').get(multiUser).n;
-record('同一账号可在两个浏览器同时登录', sessionCount === 2, `会话数 ${sessionCount}`);
-// 退出其中一个，另一个仍有效
+record('The same account can sign in on two browsers at once', sessionCount === 2, `Sessions: ${sessionCount}`);
+// Signing out of one session leaves the other active.
 const p1 = c1.pages()[0];
 await p1.evaluate(async () => {
   const token = document.cookie.split('; ').find(x => x.startsWith('csrf='))?.slice(5);
@@ -125,11 +125,11 @@ await p1.evaluate(async () => {
 });
 const p2 = c2.pages()[0];
 const stillIn = await p2.evaluate(async () => (await (await fetch('/api/me')).json()).user?.username);
-record('退出一个会话不影响另一个', stillIn === multiUser, String(stillIn));
+record('Signing out of one session does not affect the other', stillIn === multiUser, String(stillIn));
 await c1.close();
 await c2.close();
 
-// 5. 重复点击登录按钮（暴力连点）
+// 5. Repeated clicks on the sign-in button.
 await reset();
 await page.context().clearCookies();
 const dblUser = `dbl_${tag}`;
@@ -147,27 +147,27 @@ await page.evaluate(() => {
 });
 await page.waitForTimeout(1500);
 const after = db.prepare('SELECT COUNT(*) AS n FROM sessions s JOIN users u ON u.id = s.user_id WHERE u.username = ?').get(dblUser).n;
-record('连点登录按钮只产生一个会话', after - before === 1, `新增 ${after - before} 个`);
+record('Repeated sign-in clicks create only one session', after - before === 1, `${after - before} new sessions`);
 
-// 6. 退出后按浏览器返回键
+// 6. Browser Back after signing out.
 await page.click('#logout');
 await page.waitForURL('**/login.html');
 await page.goBack();
 await page.waitForTimeout(600);
 const backUrl = page.url();
 const backHasProfile = await page.locator('#username').count();
-record('退出后按返回键不会看到个人信息', backUrl.includes('/login.html') || backHasProfile === 0, backUrl);
+record('Back does not reveal profile details after sign-out', backUrl.includes('/login.html') || backHasProfile === 0, backUrl);
 
-// 7. 直接访问受保护页（未登录）
+// 7. Direct access to a protected page while signed out.
 const fresh = await browser.newContext();
 const fp = await fresh.newPage();
 await fp.goto(BASE + '/home.html');
-record('未登录直接访问 home.html 被重定向', fp.url().includes('/login.html'), fp.url());
+record('Accessing home.html while signed out redirects', fp.url().includes('/login.html'), fp.url());
 const apiStatus = await fp.evaluate(async () => (await fetch('/api/profile')).status);
-record('未登录调用 /api/profile 返回 401', apiStatus === 401, String(apiStatus));
+record('/api/profile returns 401 while signed out', apiStatus === 401, String(apiStatus));
 await fresh.close();
 
-// 8. 密码粘贴（用真实剪贴板 + Ctrl+V）
+// 8. Paste into the password field with the real clipboard and Ctrl+V.
 await page.goto(BASE + '/login.html');
 await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 await page.fill('#login-form [name=username]', dblUser);
@@ -176,35 +176,35 @@ await page.locator('#login-form [name=password]').focus();
 await page.keyboard.press('Control+V');
 await page.waitForTimeout(200);
 const pasted = await page.inputValue('#login-form [name=password]');
-record('密码框支持粘贴', pasted === 'Secret1234', pasted ? `已粘贴 ${pasted.length} 位` : '粘贴无效');
+record('The password field supports pasting', pasted === 'Secret1234', pasted ? `Pasted ${pasted.length} characters` : 'Paste failed');
 
-// 9. 注册表单 Tab 顺序
+// 9. Registration tab order.
 await page.reload();
 await page.click('#tab-register');
 await page.focus('#register-form [name=username]');
 await page.keyboard.press('Tab');
-record('注册表单 Tab 用户名→密码', await page.evaluate(() => document.activeElement?.name === 'password'));
+record('Tab moves from username to password on the registration form', await page.evaluate(() => document.activeElement?.name === 'password'));
 
-// 10. 错误提示的可访问性
+// 10. Accessible validation messages.
 const a11y = await page.evaluate(() => {
   const el = document.getElementById('message');
   return { role: el.getAttribute('role'), live: el.getAttribute('aria-live') };
 });
-record('提示区带 role=status（读屏可感知）', a11y.role === 'status', JSON.stringify(a11y));
-const labelLinked = await page.getByLabel('密码', { exact: true }).count();
-record('密码框有可访问标签', labelLinked >= 1, `匹配 ${labelLinked} 个`);
+record('The message area uses role=status for screen readers', a11y.role === 'status', JSON.stringify(a11y));
+const labelLinked = await page.getByLabel('Password', { exact: true }).count();
+record('The password field has an accessible label', labelLinked >= 1, `${labelLinked} matches`);
 
-// 11. 显示密码开关与确认密码
+// 11. Password visibility and confirmation controls.
 const toggleCount = await page.locator('.toggle').count();
-record('界面', '登录与注册各有显示密码开关', toggleCount === 2, `${toggleCount} 个`);
+record('UI', 'Both forms have a password visibility toggle', toggleCount === 2, `${toggleCount} toggles`);
 const confirmCount = await page.locator('#register-form [name=confirm]').count();
-record('界面', '注册表单有确认密码框', confirmCount === 1, `${confirmCount} 个`);
+record('UI', 'The registration form has a confirmation field', confirmCount === 1, `${confirmCount} fields`);
 
 await browser.close();
 db.close();
 
 const failed = results.filter(r => !r.ok);
-console.log(`\n合计 ${results.length} 项，通过 ${results.length - failed.length} 项，失败 ${failed.length} 项`);
+console.log(`\n${results.length} tests: ${results.length - failed.length} passed, ${failed.length} failed`);
 for (const item of failed) console.log(`- ${item.name}${item.detail ? ` → ${item.detail}` : ''}`);
-// 有失败必须让退出码非零，否则 CI 会把 FAIL 当成通过
+// Return a nonzero exit code if any check fails.
 process.exit(failed.length ? 1 : 0);

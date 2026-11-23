@@ -2,15 +2,15 @@ import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { config } from './config.mjs';
 
-// 账号体系统一用 ASCII：字母、数字、常用符号。
-// 只放行可见 ASCII 能同时避免两类问题：多字节字符被 bcrypt 按字节截断，
-// 以及看起来一样、实际不同的同形字账号（如全角与半角）。
+// Usernames and passwords use ASCII letters, digits, and permitted symbols.
+// ASCII-only usernames avoid lookalike characters from other scripts.
+// Password prehashing below handles bcrypt's byte limit independently.
 const USERNAME_PATTERN = /^[A-Za-z0-9_.-]{3,20}$/;
-const PASSWORD_PATTERN = /^[!-~]+$/; // ASCII 可见字符，不含空格
-const ALLOWED_HINT = '字母、数字和常用符号';
+const PASSWORD_PATTERN = /^[!-~]+$/; // Visible ASCII, excluding spaces
+const ALLOWED_HINT = 'ASCII letters, numbers, and symbols';
 
-// bcrypt 只处理前 72 字节，超过部分会被静默丢弃。先做 SHA-256 再 base64
-// （定长 44 字符），无论密码多长都不会被截断。
+// bcrypt ignores bytes after the first 72. Hash with SHA-256 first, then
+// encode the digest as 44 Base64 characters so nothing is truncated.
 function prehash(plain) {
   return crypto.createHash('sha256').update(plain, 'utf8').digest('base64');
 }
@@ -33,30 +33,30 @@ export function timingSafeEqual(a, b) {
   return left.length === right.length && crypto.timingSafeEqual(left, right);
 }
 
-// 高频弱口令（小写比较）。生产环境应换成更大的泄漏口令库。
+// Common weak passwords (case-insensitive). Use a larger breach corpus in production.
 const weakPasswords = new Set([
   'password', 'password1', 'password123', '12345678', '123456789', '1234567890',
   'qwertyui', 'qwerty123', 'abc12345', 'abcd1234', 'admin123', 'iloveyou',
   'a1234567', 'qq123456', 'aa123456', '1qaz2wsx', 'zxcvbnm1', 'passw0rd',
 ]);
 
-// 密码策略：长度为主 + 字符集限定 + 拒绝明显弱口令。
+// Enforce password length and character rules, and reject obvious weak passwords.
 export function validatePassword(password) {
-  if (typeof password !== 'string' || password.length === 0) return '密码不能为空';
-  if (!PASSWORD_PATTERN.test(password)) return `密码只能包含${ALLOWED_HINT}（不支持空格和中文）`;
-  if (password.length < config.passwordMinLength) return `密码至少 ${config.passwordMinLength} 位`;
-  if (password.length > config.passwordMaxLength) return `密码最多 ${config.passwordMaxLength} 位`;
-  if (/^\d+$/.test(password)) return '密码不能是纯数字';
-  if (new Set(password).size === 1) return '密码不能是重复的同一字符';
-  if (weakPasswords.has(password.toLowerCase())) return '密码过于常见，请换一个';
+  if (typeof password !== 'string' || password.length === 0) return 'Enter a password.';
+  if (!PASSWORD_PATTERN.test(password)) return `Use only ${ALLOWED_HINT}. Spaces are not allowed.`;
+  if (password.length < config.passwordMinLength) return `Password must be at least ${config.passwordMinLength} characters.`;
+  if (password.length > config.passwordMaxLength) return `Password must be at most ${config.passwordMaxLength} characters.`;
+  if (/^\d+$/.test(password)) return 'Password cannot contain only digits.';
+  if (new Set(password).size === 1) return 'Password cannot repeat a single character.';
+  if (weakPasswords.has(password.toLowerCase())) return 'This password is too common. Choose another.';
   return null;
 }
 
 export function validateUsername(username) {
-  if (typeof username !== 'string') return '用户名不能为空';
+  if (typeof username !== 'string') return 'Enter a username.';
   const value = username.trim();
   if (!USERNAME_PATTERN.test(value)) {
-    return '用户名需 3~20 位，只能用字母、数字、下划线、点或短横线';
+    return 'Username must be 3–20 characters: letters, numbers, underscores, periods, or hyphens.';
   }
   return null;
 }

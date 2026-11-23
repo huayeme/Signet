@@ -1,5 +1,5 @@
-/* 视觉：对齐 Apple 的设计语言 —— 系统字体、克制留白、分段控件、
-   毛玻璃卡片、发丝分隔线；浅色为暖白，深色落到纯黑。 */
+/* Apple-inspired design: system fonts, restrained spacing, segmented controls,
+   frosted cards, and hairline dividers. Warm white in light mode, black in dark mode. */
 
 :root {
   color-scheme: light dark;
@@ -8,7 +8,7 @@
     "Helvetica Neue", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI",
     "Microsoft YaHei", sans-serif;
 
-  /* 浅色 */
+  /* Light mode */
   --bg: #f5f5f7;
   --glow: rgb(0 113 227 / 7%);
   --glow-2: rgb(120 120 128 / 6%);
@@ -100,7 +100,7 @@ body {
   animation: rise 0.6s var(--ease) both;
 }
 
-/* 卡片：毛玻璃 + 双层阴影 + 顶部高光 */
+/* Card: frosted glass, layered shadows, and a top highlight */
 .card {
   position: relative;
   padding: 44px 40px 34px;
@@ -116,7 +116,7 @@ body {
   .card { background: var(--surface-solid); }
 }
 
-/* 标题区 */
+/* Header */
 .card-head { margin-bottom: 28px; }
 
 .eyebrow {
@@ -153,7 +153,7 @@ h1 {
   color: var(--text-2);
 }
 
-/* 页签：iOS 分段控件 */
+/* Tabs: iOS-style segmented control */
 .tabs {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -193,7 +193,7 @@ h1 {
     0 1px 3px rgb(0 0 0 / 12%);
 }
 
-/* 表单 */
+/* Forms */
 .panel[hidden] { display: none; }
 
 .panel { animation: fade 0.25s ease both; }
@@ -232,7 +232,7 @@ input:focus {
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--blue) 18%, transparent);
 }
 
-/* Safari 自动填充会给输入框刷黄底，这里保持与主题一致的底色 */
+/* Keep Safari autofill colors consistent with the current theme. */
 input:-webkit-autofill,
 input:-webkit-autofill:hover,
 input:-webkit-autofill:focus {
@@ -247,7 +247,7 @@ input:-webkit-autofill:focus {
   color: var(--text-3);
 }
 
-/* 显示 / 隐藏密码 */
+/* Password visibility */
 .input-wrap { position: relative; display: block; }
 .input-wrap input { padding-right: 72px; }
 
@@ -279,7 +279,7 @@ input:-webkit-autofill:focus {
   outline-offset: 1px;
 }
 
-/* 主按钮 */
+/* Primary button */
 .primary {
   height: 50px;
   margin-top: 6px;
@@ -301,7 +301,7 @@ input:-webkit-autofill:focus {
 .primary:disabled { opacity: 0.42; cursor: default; }
 .primary:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
 
-/* 强度条 */
+/* Password strength meter */
 .strength {
   display: grid;
   grid-template-columns: 1fr auto;
@@ -329,7 +329,7 @@ input:-webkit-autofill:focus {
 .strength[data-level="weak"] .strength-text { color: var(--red); }
 .strength[data-level="strong"] .strength-text { color: var(--green); }
 
-/* 提示与页脚 */
+/* Messages and footer */
 .message {
   min-height: 18px;
   margin: 10px 0 0;
@@ -376,7 +376,7 @@ input:-webkit-autofill:focus {
   color: var(--text-3);
 }
 
-/* 个人中心：内嵌分组列表 */
+/* Profile: grouped inset list */
 .profile {
   display: grid;
   grid-template-columns: auto 1fr;
@@ -407,7 +407,7 @@ input:-webkit-autofill:focus {
   border-top: 1px solid var(--hairline);
 }
 
-/* 退出：破坏性操作用系统红 */
+/* Sign out: use system red for the destructive action */
 .ghost {
   width: 100%;
   height: 48px;

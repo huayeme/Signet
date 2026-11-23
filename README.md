@@ -25,7 +25,7 @@
 | 会话存服务端，Cookie 只存随机 sid | `server.mjs` `createSession` |
 | Cookie 安全属性：HttpOnly / SameSite=Lax | `server.mjs` `cookie()` |
 | CSRF 双提交令牌（登录、注册、登出都校验） | `server.mjs` `checkCsrf()` |
-| 登录失败限流：第 5 次失败锁定 15 分钟 | `server.mjs` `recordFailure()` |
+| 登录限流：15 分钟内第 5 次失败只锁该账号 5 分钟；每个出口 IP 每 60 秒最多 60 次登录提交 | `server.mjs` `recordFailure()` / `takeLoginIpSlot()` |
 | 注册限流：同一 IP 每小时最多 10 个账号 | `server.mjs` `registerQuotaRemaining()` |
 | 防用户名枚举（用户不存在也跑一次 bcrypt） | `server.mjs` `handleLogin` |
 | 未支持的方法返回 405 并带 Allow | `server.mjs` `route()` |
@@ -35,10 +35,10 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/me` | 当前用户、CSRF token、锁定剩余毫秒 |
+| GET | `/api/me` | 当前用户、CSRF token |
 | GET | `/api/profile` | 当前用户资料，未登录 401 |
 | POST | `/api/register` | 注册，需 CSRF |
-| POST | `/api/login` | 登录，需 CSRF；429 时返回 `retryAfter` 秒数 |
+| POST | `/api/login` | 登录，需 CSRF；429 返回 `retryAfter` 秒数和 `scope`（`account` 或 `ip`） |
 | POST | `/api/logout` | 退出，需 CSRF |
 | POST | `/api/debug/reset-attempts` | 仅 `AUTH_DEMO_TEST=1` 时可用，测试用 |
 
@@ -70,9 +70,9 @@ AUTH_DEMO_TEST=1 npm start
 
 ```bash
 npm run verify      # 基础端到端，22 项
-npm run test:ux     # 浏览器体验实测，64 项
+npm run test:ux     # 浏览器体验实测，66 项
 npm run test:edge   # 边界与异常，30 项
-npm run test:security  # 安全回归，6 项
+npm run test:security  # 安全回归，9 项
 npm run shot        # 可选：生成登录页与个人中心截图
 ```
 
@@ -81,7 +81,7 @@ npm run shot        # 可选：生成登录页与个人中心截图
 测试会在数据库里创建若干 `demo_*` / `ux_*` 临时账号，介意的话删掉 `data/auth-demo.db` 再跑即可。
 
 覆盖的关键点：未登录拦截、弱密码与非法字符拒绝、确认密码不一致、显示/隐藏密码、强度提示、
-页签切换与深链、锁定倒计时（刷新后仍生效）、长密码不被截断、会话过期、多设备并存、
+页签切换与深链、账号锁定倒计时（同一标签页刷新后保留，换账号可继续登录）、长密码不被截断、会话过期、多设备并存、
 连点只建一个会话、移动端与深色模式、CSRF、注册限流、405 语义、路径穿越；
 安全回归另外覆盖登录耗时侧信道、并发同名注册、畸形 Cookie/URL 编码和请求体超限 413。
 
@@ -96,7 +96,7 @@ npm run shot        # 可选：生成登录页与个人中心截图
 | `AUTH_DEMO_PASSWORD_MIN` / `_MAX` | 8 / 128 | 密码长度范围 |
 | `AUTH_DEMO_SESSION_TTL_MIN` | 10080 | 会话有效期（分钟） |
 | `AUTH_DEMO_LOGIN_MAX_FAILURES` | 5 | 窗口期内失败次数上限 |
-| `AUTH_DEMO_LOGIN_LOCK_MIN` | 15 | 锁定时长（分钟） |
+| `AUTH_DEMO_LOGIN_LOCK_MIN` | 5 | 账号锁定时长（分钟） |
 | `AUTH_DEMO_REGISTER_MAX` | 10 | 每窗口期最多注册账号数 |
 | `AUTH_DEMO_REGISTER_WINDOW_MIN` | 60 | 注册限流窗口（分钟） |
 | `AUTH_DEMO_COOKIE_SECURE` | 0 | 设为 `1` 时 Cookie 加 `Secure`（HTTPS 部署必须开启） |
@@ -108,6 +108,6 @@ npm run shot        # 可选：生成登录页与个人中心截图
 2. **数据库**：演示用 `node:sqlite`，生产换 MySQL/PostgreSQL；`sessions.sid`、`users.username` 已是主键/唯一键，但要补 `sessions(expires_at)` 索引（过期清理会全表扫描）。
 3. **多实例**：会话与限流状态都在数据库，可直接水平扩展，不需要 sticky session。
 4. **口令库**：内置弱口令表只有十几条，生产应接入完整的泄漏口令库。
-5. **反向代理**：限流按 `req.socket.remoteAddress` 计，套 Nginx/负载均衡后所有人共用一个 IP（会互相连坐锁定）；必须由可信代理注入 `X-Forwarded-For` 并在应用侧显式信任后再取真实 IP。
+5. **反向代理**：账号锁不依赖 IP；登录总量与注册限额按 `req.socket.remoteAddress` 计。套 Nginx/负载均衡后这些额度可能由所有人共享；应由可信代理提供真实 IP，并在应用侧验证代理来源后再使用。
 6. **CSRF**：现在是未绑定会话的双提交令牌，建议改成与 sid 绑定的 token，并给 Cookie 加 `__Host-` 前缀。
 7. **额外防护**：登录验证码、异常登录通知、敏感操作二次验证、WAF。

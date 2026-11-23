@@ -1,5 +1,5 @@
-// 浏览器实测：密码规则、新交互（显示密码/确认密码/强度/锁定倒计时）与整体体验。
-// 运行前提：AUTH_DEMO_TEST=1 启动服务（脚本需要重置限流记录）。
+// Browser checks for password rules, form interactions, and overall UX.
+// Start with AUTH_DEMO_TEST=1 to allow rate-limit resets.
 import { chromium } from 'playwright';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -32,7 +32,7 @@ async function shot(page, name) {
 const reset = () => fetch(BASE + '/api/debug/reset-attempts', { method: 'POST' });
 
 const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'chrome' });
-const context = await browser.newContext({ viewport: { width: 900, height: 820 }, deviceScaleFactor: 2, locale: 'zh-CN' });
+const context = await browser.newContext({ viewport: { width: 900, height: 820 }, deviceScaleFactor: 2, locale: 'en-US' });
 const page = await context.newPage();
 
 page.on('console', msg => { if (msg.type() === 'error') consoleIssues.push(msg.text()); });
@@ -41,13 +41,13 @@ page.on('response', res => { if (res.status() >= 400) badResponses.push(`${res.s
 
 await reset();
 
-/* ============ A. 首访与键盘可达性 ============ */
+/* ============ A. First visit and keyboard access ============ */
 const first = await page.goto(BASE + '/');
 await shot(page, '01-login-first-visit');
-record('A 首访', '进入登录页', await page.locator('#login-form').isVisible());
-record('A 首访', '用户名框自动聚焦', await page.evaluate(() => document.activeElement?.name === 'username'));
-record('A 首访', '无横向滚动条', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
-record('A 首访', 'favicon 正常返回', await page.evaluate(async () => {
+record('A First visit', 'The sign-in form is visible', await page.locator('#login-form').isVisible());
+record('A First visit', 'The username field receives focus automatically', await page.evaluate(() => document.activeElement?.name === 'username'));
+record('A First visit', 'No horizontal scrolling', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+record('A First visit', 'The favicon loads', await page.evaluate(async () => {
   const res = await fetch('/favicon.svg');
   return res.status === 200;
 }));
@@ -60,38 +60,38 @@ const formSemantics = await page.evaluate(() => ({
 
 await page.focus('[name=username]');
 await page.keyboard.press('Tab');
-record('A 首访', 'Tab 到密码框', await page.evaluate(() => document.activeElement?.name === 'password'));
+record('A First visit', 'Tab moves to the password field', await page.evaluate(() => document.activeElement?.name === 'password'));
 await page.keyboard.press('Tab');
-record('A 首访', 'Tab 到显示密码按钮', await page.evaluate(() => document.activeElement?.classList.contains('toggle')));
+record('A First visit', 'Tab moves to the password visibility button', await page.evaluate(() => document.activeElement?.classList.contains('toggle')));
 
-// 页签：方向键切换、地址栏可深链
+// Tabs: arrow-key navigation and deep links.
 await page.click('#tab-login');
 await page.keyboard.press('ArrowRight');
-record('A 页签', '方向键切到注册页签', (await page.getAttribute('#tab-register', 'aria-selected')) === 'true');
-record('A 页签', '切换后显示注册表单', await page.locator('#panel-register').isVisible());
+record('A Tabs', 'The arrow key selects registration', (await page.getAttribute('#tab-register', 'aria-selected')) === 'true');
+record('A Tabs', 'Switching shows the registration form', await page.locator('#panel-register').isVisible());
 await page.click('#tab-login');
-record('A 页签', '点回登录页签', await page.locator('#panel-login').isVisible());
+record('A Tabs', 'Clicking the sign-in tab shows its panel', await page.locator('#panel-login').isVisible());
 
 const deepPage = await context.newPage();
 await deepPage.goto(BASE + '/login.html#register');
-record('A 页签', '深链 #register 直达注册', await deepPage.locator('#panel-register').isVisible());
+record('A Tabs', 'The #register deep link opens registration', await deepPage.locator('#panel-register').isVisible());
 await deepPage.close();
 
-/* ============ B. 原生必填校验 ============ */
+/* ============ B. Native required-field validation ============ */
 await page.click('#login-form button[type=submit]');
-record('B 空值', '空表单被 required 拦截', await page.evaluate(() =>
+record('B Empty fields', 'Required fields prevent an empty submission', await page.evaluate(() =>
   document.querySelector('#login-form [name=username]').validity.valueMissing));
-record('B 空值', '未发出登录请求', (await page.textContent('#message')) === '');
+record('B Empty fields', 'No sign-in request is sent', (await page.textContent('#message')) === '');
 
-/* ============ C. 密码策略 ============ */
+/* ============ C. Password policy ============ */
 await page.click('#tab-register');
 const invalid = [
-  ['7 位', 'Abc1234', '至少 8 位'],
-  ['纯数字', '12345678', '不能是纯数字'],
-  ['全相同字符', 'aaaaaaaa', '同一字符'],
-  ['常见弱口令', 'password1', '过于常见'],
-  ['含中文', '中文密码测试中文', '只能包含'],
-  ['含空格', 'Abc 1234', '只能包含'],
+  ['7 characters', 'Abc1234', 'at least 8 characters'],
+  ['Digits only', '12345678', 'only digits'],
+  ['Repeated characters', 'aaaaaaaa', 'repeat a single character'],
+  ['Common weak password', 'password1', 'too common'],
+  ['Non-ASCII input', '\u4E2D\u6587\u5BC6\u7801\u6D4B\u8BD5\u4E2D\u6587', 'Use only ASCII'],
+  ['Contains spaces', 'Abc 1234', 'Use only ASCII'],
 ];
 for (const [index, [label, value, expect]] of invalid.entries()) {
   await reset();
@@ -99,25 +99,25 @@ for (const [index, [label, value, expect]] of invalid.entries()) {
   await page.fill('#register-form [name=password]', value);
   await page.fill('#register-form [name=confirm]', value);
   await page.click('#register-form button[type=submit]');
-  // 本地拦截会立即出结果，服务端返回前会有“注册中…”；统一等到“非进行中”的文案
+  // Wait for either immediate client validation or the server response.
   await page.waitForFunction(() => {
     const text = document.getElementById('register-message').textContent;
-    return text && !text.endsWith('中…');
+    return text && !text.endsWith('…');
   }, null, { timeout: 15000 });
   const text = await page.textContent('#register-message');
-  record('C 密码', `${label} → 被拒绝`, text.includes(expect), text);
+  record('C Password', `Rejected: ${label}`, text.includes(expect), text);
   if (index === 1) await shot(page, '02-password-rejected');
 }
 
-// 用户名：中文与空格都不允许，点/下划线/短横线可以
-await page.fill('#register-form [name=username]', '郭小林');
+// Usernames allow periods, underscores, and hyphens, but not non-ASCII characters or internal spaces.
+await page.fill('#register-form [name=username]', '\u90ED\u5C0F\u6797');
 await page.fill('#register-form [name=password]', pass);
 await page.fill('#register-form [name=confirm]', pass);
 await page.click('#register-form button[type=submit]');
-record('C 用户名', '中文用户名被前端拦下', (await page.textContent('#register-message')).includes('只能用字母、数字'),
+record('C Username', 'The browser rejects a CJK username', (await page.textContent('#register-message')).includes('letters, numbers'),
   await page.textContent('#register-message'));
 
-// 100 位 ASCII 密码：允许（上限 128），且说明长度不是靠截断实现
+// A 100-character ASCII password is within the 128-character limit.
 await reset();
 const longUserOk = `longok_${tag}`;
 await page.fill('#register-form [name=username]', longUserOk);
@@ -125,101 +125,101 @@ const longPwd = `A1!${'x'.repeat(97)}`;
 await page.fill('#register-form [name=password]', longPwd);
 await page.fill('#register-form [name=confirm]', longPwd);
 await page.click('#register-form button[type=submit]');
-await page.waitForFunction(() => !document.getElementById('register-message').textContent.endsWith('中…') && document.getElementById('register-message').textContent.length > 0, null, { timeout: 15000 });
-record('C 密码', '100 位 ASCII 密码可注册', (await page.textContent('#register-message')).includes('注册成功'), await page.textContent('#register-message'));
+await page.waitForFunction(() => !document.getElementById('register-message').textContent.endsWith('…') && document.getElementById('register-message').textContent.length > 0, null, { timeout: 15000 });
+record('C Password', 'Registration accepts a 100-character ASCII password', (await page.textContent('#register-message')).includes('Account created'), await page.textContent('#register-message'));
 
-/* ============ D. 显示密码开关 ============ */
+/* ============ D. Password visibility toggle ============ */
 const loginToggle = page.locator('#login-form .toggle');
 await page.fill('#login-form [name=password]', pass);
 await loginToggle.click();
-record('D 显示密码', '点击后变为明文', await page.evaluate(() => document.querySelector('#login-form [name=password]').type === 'text'));
-record('D 显示密码', '按钮文字变为“隐藏”', (await loginToggle.textContent()).trim() === '隐藏');
-record('D 显示密码', 'aria-pressed=true', (await loginToggle.getAttribute('aria-pressed')) === 'true');
+record('D Password visibility', 'Clicking reveals the password', await page.evaluate(() => document.querySelector('#login-form [name=password]').type === 'text'));
+record('D Password visibility', 'The button label changes to Hide', (await loginToggle.textContent()).trim() === 'Hide');
+record('D Password visibility', 'aria-pressed=true', (await loginToggle.getAttribute('aria-pressed')) === 'true');
 await shot(page, '03-password-visible');
 await loginToggle.click();
-record('D 显示密码', '再点恢复掩码', await page.evaluate(() => document.querySelector('#login-form [name=password]').type === 'password'));
+record('D Password visibility', 'Clicking again masks the password', await page.evaluate(() => document.querySelector('#login-form [name=password]').type === 'password'));
 
-/* ============ E. 确认密码与强度提示 ============ */
+/* ============ E. Password confirmation and strength ============ */
 await page.click('#tab-register');
 await page.fill('#register-form [name=username]', `conf_${tag}`);
 await page.fill('#register-form [name=password]', 'Abc12345');
 await page.fill('#register-form [name=confirm]', 'Abc12346');
 await page.click('#register-form button[type=submit]');
-record('E 确认密码', '两次不一致时被前端拦下', (await page.textContent('#register-message')).includes('不一致'), await page.textContent('#register-message'));
-record('E 确认密码', '焦点回到确认框', await page.evaluate(() => document.activeElement?.name === 'confirm'));
+record('E Confirmation', 'The browser rejects mismatched passwords', (await page.textContent('#register-message')).includes('do not match'), await page.textContent('#register-message'));
+record('E Confirmation', 'Focus returns to the confirmation field', await page.evaluate(() => document.activeElement?.name === 'confirm'));
 
 await page.fill('#register-form [name=password]', 'abc');
-record('E 强度', '过短显示“还差 N 位”', (await page.textContent('#strength')).includes('还差'));
+record('E Strength', 'Short passwords show how many more characters are needed', (await page.textContent('#strength')).includes('Add '));
 await page.fill('#register-form [name=password]', 'kite2024a');
-record('E 强度', '中等强度显示“可用”', (await page.getAttribute('#strength', 'data-level')) === 'medium',
+record('E Strength', 'Medium strength is rated Fair', (await page.getAttribute('#strength', 'data-level')) === 'medium',
   (await page.textContent('#strength')).trim());
 await page.fill('#register-form [name=password]', 'Abcd1234!xyz');
-record('E 强度', '12 位多类字符显示“够强”', (await page.textContent('#strength')).includes('够强'),
+record('E Strength', 'A 12-character mixed password is rated Strong', (await page.textContent('#strength')).includes('Strong'),
   await page.textContent('#strength'));
 await shot(page, '04-strength-strong');
 await page.fill('#register-form [name=password]', '12345678');
-record('E 强度', '纯数字实时提示', (await page.textContent('#strength')).includes('纯数字'));
-await page.fill('#register-form [name=password]', '中文密码测试中文');
-record('E 强度', '含中文时实时提示只能用英文和符号', (await page.textContent('#strength')).includes('英文'),
+record('E Strength', 'Digits-only passwords show immediate feedback', (await page.textContent('#strength')).includes('only digits'));
+await page.fill('#register-form [name=password]', '\u4E2D\u6587\u5BC6\u7801\u6D4B\u8BD5\u4E2D\u6587');
+record('E Strength', 'Non-ASCII passwords show the ASCII requirement', (await page.textContent('#strength')).includes('ASCII'),
   (await page.textContent('#strength')).trim());
 
-/* ============ F. 正常注册与登录流程 ============ */
+/* ============ F. Registration and sign-in flow ============ */
 await reset();
 const user = `ux_${tag}`;
 await page.fill('#register-form [name=username]', user);
 await page.fill('#register-form [name=password]', pass);
 await page.fill('#register-form [name=confirm]', pass);
 await page.click('#register-form button[type=submit]');
-await page.waitForFunction(() => document.getElementById('register-message').textContent.includes('注册成功'));
+await page.waitForFunction(() => document.getElementById('register-message').textContent.includes('Account created'));
 await shot(page, '05-register-success');
-record('F 注册', '注册成功后用户名带入登录框', (await page.inputValue('#login-form [name=username]')) === user);
-record('F 注册', '登录面板显示注册成功提示', (await page.textContent('#message')).includes('注册成功'),
+record('F Registration', 'Registration fills in the sign-in username', (await page.inputValue('#login-form [name=username]')) === user);
+record('F Registration', 'The sign-in panel confirms account creation', (await page.textContent('#message')).includes('Account created'),
   await page.textContent('#message'));
-record('F 注册', '注册表单已清空', await page.evaluate(() => document.querySelector('#register-form [name=username]').value === ''));
-record('F 注册', '焦点落到登录密码框', await page.evaluate(() => document.activeElement?.name === 'password'));
-record('F 注册', '强度条随表单重置隐藏', await page.evaluate(() => document.getElementById('strength').hidden));
+record('F Registration', 'The registration form is cleared', await page.evaluate(() => document.querySelector('#register-form [name=username]').value === ''));
+record('F Registration', 'Focus moves to the sign-in password field', await page.evaluate(() => document.activeElement?.name === 'password'));
+record('F Registration', 'Resetting the form hides the strength meter', await page.evaluate(() => document.getElementById('strength').hidden));
 
-// 错误密码
+// Wrong password.
 await reset();
 await page.fill('#login-form [name=password]', 'WrongPass123');
 await page.click('#login-form button[type=submit]');
 await page.screenshot({ path: path.join(OUT, 'tmp-loading.png'), clip: { x: 250, y: 220, width: 420, height: 300 } });
-await page.waitForFunction(() => !document.querySelector('#login-form button[type=submit]').disabled && /错误/.test(document.getElementById('message').textContent));
-record('F 登录', '错误密码提示统一文案', (await page.textContent('#message')).includes('用户名或密码错误'));
+await page.waitForFunction(() => !document.querySelector('#login-form button[type=submit]').disabled && /Incorrect username or password/.test(document.getElementById('message').textContent));
+record('F Sign-in', 'A wrong password produces the generic error', (await page.textContent('#message')).includes('Incorrect username or password'));
 await shot(page, '06-login-wrong-password');
 
-// 回车提交
+// Submit with Enter.
 await page.fill('#login-form [name=password]', pass);
 await page.keyboard.press('Enter');
 await page.waitForURL('**/home.html', { timeout: 15000 });
 await page.waitForFunction(() => document.getElementById('username').textContent !== '…');
-record('F 登录', '密码框回车可提交并跳转', page.url().includes('/home.html'), page.url());
+record('F Sign-in', 'Enter in the password field submits and redirects', page.url().includes('/home.html'), page.url());
 await shot(page, '07-home-after-login');
 
-/* ============ G. 会话保持 ============ */
+/* ============ G. Session persistence ============ */
 await page.reload();
 await page.waitForFunction(() => document.getElementById('username').textContent !== '…');
-record('G 会话', '刷新后保持登录', (await page.textContent('#username')) === user);
+record('G Session', 'The session survives reload', (await page.textContent('#username')) === user);
 const state = await context.storageState();
 const other = await browser.newContext({ storageState: state, viewport: { width: 900, height: 820 }, deviceScaleFactor: 2 });
 const otherPage = await other.newPage();
 await otherPage.goto(BASE + '/home.html');
 await otherPage.waitForFunction(() => document.getElementById('username').textContent !== '…');
-record('G 会话', '新标签页共享会话', (await otherPage.textContent('#username')) === user);
+record('G Session', 'A new tab shares the session', (await otherPage.textContent('#username')) === user);
 await other.close();
 
-/* ============ H. 表单语义 ============ */
-record('H 语义', '登录密码框 current-password', formSemantics.loginPass === 'current-password');
-record('H 语义', '注册密码框 new-password', formSemantics.regPass === 'new-password');
-record('H 语义', '密码框默认掩码', formSemantics.loginType === 'password');
+/* ============ H. Form semantics ============ */
+record('H Semantics', 'The sign-in field uses current-password', formSemantics.loginPass === 'current-password');
+record('H Semantics', 'The registration field uses new-password', formSemantics.regPass === 'new-password');
+record('H Semantics', 'The password field is masked by default', formSemantics.loginType === 'password');
 
-/* ============ I. 退出 ============ */
+/* ============ I. Sign-out ============ */
 await page.click('#logout');
 await page.waitForURL('**/login.html');
-record('I 退出', '退出后回登录页', page.url().includes('/login.html'));
-record('I 退出', 'sid cookie 已清除', !(await context.cookies()).some(c => c.name === 'sid' && c.value));
+record('I Sign-out', 'Sign-out returns to the sign-in page', page.url().includes('/login.html'));
+record('I Sign-out', 'The session cookie is cleared', !(await context.cookies()).some(c => c.name === 'sid' && c.value));
 
-/* ============ J. 锁定倒计时 ============ */
+/* ============ J. Lockout countdown ============ */
 await reset();
 await page.fill('#login-form [name=username]', user);
 for (let i = 0; i < 5; i += 1) {
@@ -228,53 +228,60 @@ for (let i = 0; i < 5; i += 1) {
   await page.waitForFunction(() => {
     const text = document.getElementById('message').textContent;
     const button = document.querySelector('#login-form button[type=submit]');
-    if (/尝试次数过多/.test(text)) return true; // 已进入锁定倒计时
-    return !button.disabled && text && !text.endsWith('中…');
+    if (/Too many attempts for this account/.test(text)) return true; // The lockout countdown has started.
+    return !button.disabled && text && !text.endsWith('…');
   }, null, { timeout: 15000 });
-  if (/尝试次数过多/.test(await page.textContent('#message'))) break;
+  if (/Too many attempts for this account/.test(await page.textContent('#message'))) break;
 }
-await page.waitForFunction(() => /尝试次数过多/.test(document.getElementById('message').textContent), null, { timeout: 15000 });
+await page.waitForFunction(() => /Too many attempts for this account/.test(document.getElementById('message').textContent), null, { timeout: 15000 });
 const countdownText = await page.textContent('#message');
-record('J 锁定', '第 5 次失败进入锁定', /尝试次数过多/.test(countdownText), countdownText);
-record('J 锁定', '登录按钮被禁用', await page.evaluate(() => document.querySelector('#login-form button[type=submit]').disabled));
+record('J Lockout', 'The fifth failure triggers a lockout', /Too many attempts for this account/.test(countdownText), countdownText);
+record('J Lockout', 'The sign-in button is disabled', await page.evaluate(() => document.querySelector('#login-form button[type=submit]').disabled));
 const btnText = (await page.textContent('#login-form button[type=submit]')).trim();
-record('J 锁定', '按钮显示剩余等待时间', /请等待 \d+(:\d{2}| 秒)/.test(btnText), btnText);
+record('J Lockout', 'The button shows the remaining wait', /Wait \d+(:\d{2}|s)/.test(btnText), btnText);
 const toSeconds = text => {
   const m = text.match(/(\d+):(\d{2})/);
   if (m) return Number(m[1]) * 60 + Number(m[2]);
-  return Number(text.match(/(\d+) 秒/)?.[1] ?? 0);
+  return Number(text.match(/(\d+)s/)?.[1] ?? 0);
 };
 const before = toSeconds(btnText);
 await page.waitForTimeout(2100);
 const afterText = (await page.textContent('#login-form button[type=submit]')).trim();
 const after = toSeconds(afterText);
-record('J 锁定', '倒计时持续递减', after < before, `${before} → ${after}`);
+record('J Lockout', 'The countdown decreases', after < before, `${before} → ${after}`);
 await shot(page, '08-locked-countdown');
 
-// 刷新后仍显示锁定
+// The lockout remains visible after reloading.
 await page.reload();
-await page.waitForFunction(() => /尝试次数过多/.test(document.getElementById('message').textContent), null, { timeout: 10000 });
-record('J 锁定', '刷新后仍提示锁定（/api/me 同步）', true, await page.textContent('#message'));
+await page.waitForFunction(() => /Too many attempts for this account/.test(document.getElementById('message').textContent), null, { timeout: 10000 });
+record('J Lockout', "Reloading still shows this account's lockout", true, await page.textContent('#message'));
+const loginButton = page.locator('#login-form button[type=submit]');
+await page.fill('#login-form [name=username]', `other_${tag}`);
+record('J Lockout', 'Switching accounts enables submission', await loginButton.isEnabled());
+await page.fill('#login-form [name=username]', user);
+record('J Lockout', 'Switching back restores the countdown', await loginButton.isDisabled());
 
-// 锁定期间直接调接口也被拒
-const lockedApi = await page.evaluate(async () => {
+// The API rejects the correct password while this account is locked.
+const lockedApi = await page.evaluate(async ([username, password]) => {
   const token = document.cookie.split('; ').find(x => x.startsWith('csrf='))?.slice(5);
   const res = await fetch('/api/login', {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf-token': token },
-    body: JSON.stringify({ username: 'anyone', password: 'Secret1234' }),
+    body: JSON.stringify({ username, password }),
   });
   return { status: res.status, body: await res.json() };
-});
-record('J 锁定', '锁定期间正确密码也被拒且带 retryAfter',
-  lockedApi.status === 429 && lockedApi.body.retryAfter > 0, JSON.stringify(lockedApi.body));
+}, [user, pass]);
+record('J Lockout', 'The locked account rejects the correct password and returns retryAfter',
+  lockedApi.status === 429 && lockedApi.body.scope === 'account' && lockedApi.body.retryAfter > 0,
+  JSON.stringify(lockedApi.body));
 await reset();
+await page.evaluate(() => sessionStorage.removeItem('auth-demo:login-lock'));
 
-/* ============ K. 长密码不再被截断 ============ */
+/* ============ K. Long passwords are not truncated ============ */
 await page.reload();
 await page.waitForTimeout(300);
 const cnUser = `cnlong_${tag}`;
-const cnLong = `A1!${'x'.repeat(97)}`; // 100 字符，超过 bcrypt 的 72 字节
-const cnPrefix = `A1!${'x'.repeat(69)}`; // 恰好 72 字符
+const cnLong = `A1!${'x'.repeat(97)}`; // 100 characters, past bcrypt's 72-byte limit
+const cnPrefix = `A1!${'x'.repeat(69)}`; // Exactly 72 characters
 const regLong = await page.evaluate(async ([u, p]) => {
   const token = document.cookie.split('; ').find(x => x.startsWith('csrf='))?.slice(5);
   const res = await fetch('/api/register', {
@@ -283,7 +290,7 @@ const regLong = await page.evaluate(async ([u, p]) => {
   });
   return { status: res.status, body: await res.json() };
 }, [cnUser, cnLong]);
-record('K 长密码', '100 位 ASCII 密码可注册', regLong.status === 201, JSON.stringify(regLong.body));
+record('K Long passwords', 'Registration accepts a 100-character ASCII password', regLong.status === 201, JSON.stringify(regLong.body));
 
 const prefixTry = await page.evaluate(async ([u, p]) => {
   const token = document.cookie.split('; ').find(x => x.startsWith('csrf='))?.slice(5);
@@ -293,7 +300,7 @@ const prefixTry = await page.evaluate(async ([u, p]) => {
   });
   return res.status;
 }, [cnUser, cnPrefix]);
-record('K 长密码', '前 72 字节的短密码无法登录', prefixTry === 401, `HTTP ${prefixTry}`);
+record('K Long passwords', 'The first 72 bytes cannot authenticate as the full password', prefixTry === 401, `HTTP ${prefixTry}`);
 const fullTry = await page.evaluate(async ([u, p]) => {
   const token = document.cookie.split('; ').find(x => x.startsWith('csrf='))?.slice(5);
   const res = await fetch('/api/login', {
@@ -302,45 +309,45 @@ const fullTry = await page.evaluate(async ([u, p]) => {
   });
   return res.status;
 }, [cnUser, cnLong]);
-record('K 长密码', '完整长密码可以登录', fullTry === 200, `HTTP ${fullTry}`);
+record('K Long passwords', 'The full password successfully signs in', fullTry === 200, `HTTP ${fullTry}`);
 await reset();
 
-/* ============ L. 会话过期 ============ */
+/* ============ L. Session expiry ============ */
 const { DatabaseSync } = await import('node:sqlite');
 const dbPath = process.env.AUTH_DEMO_DB || path.join(DIR, 'data', 'auth-demo.db');
 const db = new DatabaseSync(dbPath);
 db.prepare('UPDATE sessions SET expires_at = 1').run();
 const meAfter = await page.evaluate(async () => (await (await fetch('/api/me', { credentials: 'same-origin' })).json()).user);
-record('L 会话', '过期会话被服务端判定未登录', meAfter === null, JSON.stringify(meAfter));
+record('L Session', 'The server treats an expired session as signed out', meAfter === null, JSON.stringify(meAfter));
 await page.goto(BASE + '/home.html');
-record('L 会话', '过期后访问个人中心被重定向', page.url().includes('/login.html'), page.url());
+record('L Session', 'The profile redirects after the session expires', page.url().includes('/login.html'), page.url());
 db.close();
 
-/* ============ M. 移动端与深色模式 ============ */
-const mobile = await browser.newContext({ viewport: { width: 375, height: 667 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, locale: 'zh-CN' });
+/* ============ M. Mobile and dark mode ============ */
+const mobile = await browser.newContext({ viewport: { width: 375, height: 667 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, locale: 'en-US' });
 const mobilePage = await mobile.newPage();
 await mobilePage.goto(BASE + '/login.html');
 await shot(mobilePage, '09-mobile-login');
-record('M 移动端', '375px 无横向滚动', await mobilePage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+record('M Mobile', 'No horizontal scrolling at 375px', await mobilePage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
 await mobilePage.click('#login-form .toggle');
-record('M 移动端', '触屏点按可显示密码', await mobilePage.evaluate(() => document.querySelector('#login-form [name=password]').type === 'text'));
+record('M Mobile', 'Tapping on a touchscreen reveals the password', await mobilePage.evaluate(() => document.querySelector('#login-form [name=password]').type === 'text'));
 await mobilePage.click('#tab-register');
 await shot(mobilePage, '10-mobile-register');
 await mobile.close();
 
-const dark = await browser.newContext({ viewport: { width: 900, height: 820 }, deviceScaleFactor: 2, colorScheme: 'dark', locale: 'zh-CN' });
+const dark = await browser.newContext({ viewport: { width: 900, height: 820 }, deviceScaleFactor: 2, colorScheme: 'dark', locale: 'en-US' });
 const darkPage = await dark.newPage();
 await darkPage.goto(BASE + '/login.html');
 await shot(darkPage, '11-dark-login');
-record('M 深色模式', '深色下背景为深色', await darkPage.evaluate(() => {
+record('M Dark mode', 'The background is dark in dark mode', await darkPage.evaluate(() => {
   const m = getComputedStyle(document.body).backgroundColor.match(/\d+/g).map(Number);
   return (m[0] + m[1] + m[2]) / 3 < 90;
 }));
 await dark.close();
 
-/* ============ N. 接口语义与限流 ============ */
+/* ============ N. API semantics and rate limits ============ */
 const wrongMethod = await page.evaluate(async () => (await fetch('/api/login')).status);
-record('N 接口', 'GET /api/login 返回 405', wrongMethod === 405, String(wrongMethod));
+record('N API', 'GET /api/login returns 405', wrongMethod === 405, String(wrongMethod));
 
 const noCsrf = await page.evaluate(async () => {
   const res = await fetch('/api/register', {
@@ -349,7 +356,7 @@ const noCsrf = await page.evaluate(async () => {
   });
   return res.status;
 });
-record('N 接口', '无 CSRF 的注册被拒绝', noCsrf === 403, String(noCsrf));
+record('N API', 'Registration without CSRF is rejected', noCsrf === 403, String(noCsrf));
 
 await reset();
 const statuses = [];
@@ -364,21 +371,21 @@ for (let i = 0; i < 11; i += 1) {
   }, [`rl${i}_${tag}`, i]);
   statuses.push(status);
 }
-record('N 接口', '注册第 11 次触发限流 429', statuses[10] === 429, statuses.join(','));
+record('N API', 'The 11th registration triggers a 429', statuses[10] === 429, statuses.join(','));
 await reset();
 
 const unexpected = consoleIssues.filter(line => !/status of (400|401|403|405|409|429)/.test(line));
-record('N 稳定性', '控制台无非预期报错', unexpected.length === 0, unexpected.join(' | ').slice(0, 300));
+record('N Stability', 'No unexpected console errors', unexpected.length === 0, unexpected.join(' | ').slice(0, 300));
 const badStatic = badResponses.filter(line => !line.includes('/api/'));
-record('N 稳定性', '无静态资源 404', badStatic.length === 0, badStatic.join(' | '));
+record('N Stability', 'No missing static assets', badStatic.length === 0, badStatic.join(' | '));
 
 await browser.close();
 await fs.unlink(path.join(OUT, 'tmp-loading.png')).catch(() => {});
 
 const failed = results.filter(r => !r.ok);
-console.log(`\n合计 ${results.length} 项，通过 ${results.length - failed.length} 项，失败 ${failed.length} 项`);
+console.log(`\n${results.length} tests: ${results.length - failed.length} passed, ${failed.length} failed`);
 if (failed.length) {
-  console.log('\n失败明细：');
+  console.log('\nFailures:');
   for (const item of failed) console.log(`- [${item.group}] ${item.name}${item.detail ? ` → ${item.detail}` : ''}`);
 }
 await fs.writeFile(path.join(OUT, 'report.json'), JSON.stringify({ at: new Date().toISOString(), results }, null, 2));

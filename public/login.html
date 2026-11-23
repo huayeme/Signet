@@ -1,12 +1,12 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f5f5f7">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000">
-  <title>登录 · 认证演示</title>
+  <title>Sign in | Auth Demo</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
   <script src="/login.js" defer></script>
@@ -15,77 +15,77 @@
   <main class="shell">
     <section class="card">
       <header class="card-head">
-        <p class="eyebrow">认证演示</p>
-        <h1 id="card-title">登录</h1>
-        <p class="lede" id="card-lede">欢迎回来，使用你的账号继续</p>
+        <p class="eyebrow">Auth Demo</p>
+        <h1 id="card-title">Sign in</h1>
+        <p class="lede" id="card-lede">Welcome back. Sign in to continue.</p>
       </header>
 
-      <div class="tabs" role="tablist" aria-label="登录或注册">
-        <button id="tab-login" type="button" role="tab" aria-selected="true" aria-controls="panel-login" tabindex="0">登录</button>
-        <button id="tab-register" type="button" role="tab" aria-selected="false" aria-controls="panel-register" tabindex="-1">注册</button>
+      <div class="tabs" role="tablist" aria-label="Sign in or create an account">
+        <button id="tab-login" type="button" role="tab" aria-selected="true" aria-controls="panel-login" tabindex="0">Sign in</button>
+        <button id="tab-register" type="button" role="tab" aria-selected="false" aria-controls="panel-register" tabindex="-1">Sign up</button>
       </div>
 
       <div id="panel-login" class="panel" role="tabpanel" aria-labelledby="tab-login">
         <form id="login-form" autocomplete="on">
           <div class="field">
-            <label for="login-username">用户名</label>
+            <label for="login-username">Username</label>
             <input id="login-username" name="username" autocomplete="username" required maxlength="20"
                    inputmode="latin" spellcheck="false" autofocus>
           </div>
           <div class="field">
-            <label for="login-password">密码</label>
+            <label for="login-password">Password</label>
             <span class="input-wrap">
               <input id="login-password" name="password" type="password" autocomplete="current-password" required maxlength="128">
-              <button type="button" class="toggle" data-target="login-form" aria-label="显示密码" aria-pressed="false">显示</button>
+              <button type="button" class="toggle" data-target="login-form" aria-label="Show password" aria-pressed="false">Show</button>
             </span>
           </div>
-          <button class="primary" type="submit">登录</button>
+          <button class="primary" type="submit">Sign in</button>
         </form>
 
         <p id="message" class="message" role="status"></p>
 
-        <p class="fineprint">还没有账号？
-          <button type="button" class="link" data-tab="register">创建一个</button>
+        <p class="fineprint">New here?
+          <button type="button" class="link" data-tab="register">Create an account</button>
         </p>
       </div>
 
       <div id="panel-register" class="panel" role="tabpanel" aria-labelledby="tab-register" hidden>
         <form id="register-form" autocomplete="on">
           <div class="field">
-            <label for="register-username">用户名</label>
+            <label for="register-username">Username</label>
             <input id="register-username" name="username" autocomplete="username" required maxlength="20"
                    inputmode="latin" spellcheck="false" aria-describedby="username-hint">
-            <span class="field-hint" id="username-hint">3~20 位字母、数字、下划线、点或短横线</span>
+            <span class="field-hint" id="username-hint">3–20 letters, numbers, underscores, periods, or hyphens</span>
           </div>
           <div class="field">
-            <label for="register-password">密码</label>
+            <label for="register-password">Password</label>
             <span class="input-wrap">
               <input id="register-password" name="password" type="password" autocomplete="new-password" required maxlength="128"
                      aria-describedby="password-hint">
-              <button type="button" class="toggle" data-target="register-form" aria-label="显示密码" aria-pressed="false">显示</button>
+              <button type="button" class="toggle" data-target="register-form" aria-label="Show password" aria-pressed="false">Show</button>
             </span>
-            <span class="field-hint" id="password-hint">8~128 位，仅英文大小写、数字和常用符号</span>
+            <span class="field-hint" id="password-hint">8–128 ASCII letters, numbers, or symbols. No spaces.</span>
           </div>
           <div class="strength" id="strength" hidden aria-live="polite">
             <span class="strength-bar"></span>
             <span class="strength-text"></span>
           </div>
           <div class="field">
-            <label for="register-confirm">确认密码</label>
+            <label for="register-confirm">Confirm password</label>
             <input id="register-confirm" name="confirm" type="password" autocomplete="new-password" required maxlength="128">
           </div>
-          <button class="primary" type="submit">注册</button>
+          <button class="primary" type="submit">Sign up</button>
         </form>
 
         <p id="register-message" class="message" role="status"></p>
 
-        <p class="fineprint">已经有账号？
-          <button type="button" class="link" data-tab="login">去登录</button>
+        <p class="fineprint">Already have an account?
+          <button type="button" class="link" data-tab="login">Sign in</button>
         </p>
       </div>
     </section>
 
-    <p class="page-foot">本地演示 · 数据仅保存在这台机器</p>
+    <p class="page-foot">Local demo. Data stays on this machine.</p>
   </main>
 </body>
 </html>

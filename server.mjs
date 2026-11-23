@@ -11,11 +11,11 @@ import {
 const db = await openDatabase(config.databaseFile);
 const now = () => Date.now();
 
-// 用户不存在时也跑一次同代价 bcrypt，避免通过响应时间枚举用户名。
-// 用真实 hash 而不是伪造字符串，否则 compare 会快速失败，反而泄露时间差。
+// Run bcrypt at the same cost for unknown usernames to reduce timing leaks.
+// Use a real dummy hash so compare does not fail early.
 const dummyPasswordHash = await hashPassword(newSessionId());
 
-/* ---------------- 通用响应 ---------------- */
+/* ---------------- Responses ---------------- */
 
 function send(res, code, body, headers = {}) {
   const data = Buffer.from(typeof body === 'string' ? body : JSON.stringify(body));
@@ -51,7 +51,7 @@ function parseCookies(header = '') {
     try {
       value = decodeURIComponent(part.slice(index + 1).trim());
     } catch {
-      // 畸形百分号编码按无效 cookie 处理，不能让整条请求变成 500
+      // Ignore malformed percent-encoded cookies rather than returning 500.
       continue;
     }
     out[name] = value;
@@ -66,45 +66,63 @@ function cookie(name, value, { maxAge } = {}) {
   return parts.join('; ');
 }
 
-// CSRF 双提交：HttpOnly 的 sid 之外，另发一个可被脚本读取的 csrf cookie，
-// 写操作必须带上同名 header。跨站请求无法读到 cookie，也就无法伪造 header。
+// Double-submit CSRF: issue a script-readable CSRF cookie alongside the HttpOnly sid.
+// Writes require a matching header. Cross-site scripts cannot read the cookie.
 function issueCsrfCookie(res, token = newSessionId()) {
   res.setHeader('set-cookie', `${config.csrfCookie}=${token}; Path=/; SameSite=Lax${config.cookieSecure ? '; Secure' : ''}`);
   return token;
 }
 
-/* ---------------- 限流 ---------------- */
+/* ---------------- Rate limits ---------------- */
 
-function readAttempt(ip) {
-  return db.prepare('SELECT failures, first_at, locked_until FROM login_attempts WHERE ip = ?').get(ip);
+function checkLocked(username) {
+  return db.prepare('SELECT locked_until FROM login_account_attempts WHERE username = ? AND locked_until > ?')
+    .get(username, now())?.locked_until ?? 0;
 }
 
-function checkLocked(ip) {
-  const row = readAttempt(ip);
-  if (row && row.locked_until > now()) return row.locked_until;
-  return 0;
-}
-
-function recordFailure(ip) {
+function recordFailure(username) {
   const t = now();
-  const row = readAttempt(ip);
-  if (!row || t - row.first_at > config.loginWindowMs) {
-    db.prepare(`INSERT INTO login_attempts (ip, failures, first_at, locked_until) VALUES (?, 1, ?, 0)
-      ON CONFLICT(ip) DO UPDATE SET failures = 1, first_at = excluded.first_at, locked_until = 0`).run(ip, t);
-    return 0;
-  }
-  const failures = row.failures + 1;
-  const lockedUntil = failures >= config.loginMaxFailures ? t + config.loginLockMs : 0;
-  db.prepare('UPDATE login_attempts SET failures = ?, locked_until = ? WHERE ip = ?').run(failures, lockedUntil, ip);
-  return lockedUntil;
+  // Start at one after a window or lock expires. Concurrent failures do not extend a lock.
+  const reset = 'locked_until > 0 OR first_at <= :cutoff';
+  const failures = `CASE WHEN ${reset} THEN 1 ELSE failures + 1 END`;
+  const row = db.prepare(`INSERT INTO login_account_attempts (username, failures, first_at, locked_until)
+    VALUES (:username, 1, :t, CASE WHEN :max = 1 THEN :until ELSE 0 END)
+    ON CONFLICT(username) DO UPDATE SET
+      failures = ${failures},
+      first_at = CASE WHEN ${reset} THEN :t ELSE first_at END,
+      locked_until = CASE WHEN (${failures}) >= :max THEN :until ELSE 0 END
+    WHERE locked_until <= :t
+    RETURNING locked_until`).get({
+    username, t, cutoff: t - config.loginWindowMs, max: config.loginMaxFailures,
+    until: t + config.loginLockMs,
+  });
+  return row?.locked_until ?? checkLocked(username);
 }
 
-function clearFailures(ip) {
-  db.prepare('DELETE FROM login_attempts WHERE ip = ?').run(ip);
+function takeLoginIpSlot(ip) {
+  const t = now();
+  const allowed = db.prepare(`INSERT INTO login_ip_attempts (ip, count, expires_at)
+    VALUES (:ip, 1, :expires)
+    ON CONFLICT(ip) DO UPDATE SET
+      count = CASE WHEN expires_at <= :t THEN 1 ELSE count + 1 END,
+      expires_at = CASE WHEN expires_at <= :t THEN :expires ELSE expires_at END
+    WHERE expires_at <= :t OR count < :max
+    RETURNING count`).get({ ip, t, expires: t + config.loginIpWindowMs, max: config.loginIpMax });
+  if (allowed) return 0;
+  return db.prepare('SELECT expires_at FROM login_ip_attempts WHERE ip = ?').get(ip)?.expires_at ?? 0;
 }
 
-// 注册限流：窗口期内成功注册数达到上限即拒绝；查询与计数分开，
-// 避免校验失败的请求白白消耗额度。
+function loginRateLimited(res, until, scope) {
+  const retryAfter = Math.max(1, Math.ceil((until - now()) / 1000));
+  res.setHeader('retry-after', retryAfter);
+  const subject = scope === 'account' ? 'Too many attempts for this account' : 'Too many sign-in requests from this network';
+  return sendJson(res, 429, {
+    ok: false, message: `${subject}. Try again in ${retryAfter}s.`, retryAfter, scope,
+  });
+}
+
+// Limit successful registrations within the window. Check and increment separately
+// so requests that fail validation do not consume quota.
 function registerQuotaRemaining(ip) {
   const t = now();
   const row = db.prepare('SELECT count, first_at FROM register_attempts WHERE ip = ?').get(ip);
@@ -127,7 +145,7 @@ function clearRegisterQuota(ip) {
   db.prepare('DELETE FROM register_attempts WHERE ip = ?').run(ip);
 }
 
-/* ---------------- 会话 ---------------- */
+/* ---------------- Sessions ---------------- */
 
 function createSession(userId) {
   const sid = newSessionId();
@@ -157,7 +175,7 @@ function checkCsrf(req) {
   return Boolean(cookieToken && headerToken && timingSafeEqual(cookieToken, headerToken));
 }
 
-/* ---------------- 请求体 ---------------- */
+/* ---------------- Request bodies ---------------- */
 
 function readJson(req) {
   return new Promise((resolve, reject) => {
@@ -173,9 +191,9 @@ function readJson(req) {
       if (settled) return;
       size += chunk.length;
       if (size > config.maxBodyBytes) {
-        // 不立即 destroy socket，否则 413 响应还没发出去连接就断了。
-        // 保留 data 监听继续丢弃后续数据，让 route 层把 413 写回客户端。
-        settle(reject, Object.assign(new Error('请求体过大'), { status: 413 }));
+        // Do not destroy the socket before sending the 413 response.
+        // Keep draining the request while the router sends the response.
+        settle(reject, Object.assign(new Error('Request body is too large.'), { status: 413 }));
         return;
       }
       chunks.push(chunk);
@@ -186,7 +204,7 @@ function readJson(req) {
         const text = Buffer.concat(chunks).toString('utf8');
         settle(resolve, text ? JSON.parse(text) : {});
       } catch {
-        settle(reject, Object.assign(new Error('请求体不是合法 JSON'), { status: 400 }));
+        settle(reject, Object.assign(new Error('Request body must be valid JSON.'), { status: 400 }));
       }
     });
     req.on('error', error => settle(reject, error));
@@ -195,7 +213,7 @@ function readJson(req) {
 
 const clientIp = req => req.socket.remoteAddress || 'unknown';
 
-/* ---------------- 静态文件 ---------------- */
+/* ---------------- Static files ---------------- */
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -226,7 +244,7 @@ function normalizePublicPath(pathname) {
   try {
     decoded = decodeURIComponent(pathname);
   } catch {
-    // 非法百分号编码（例如 /%E0%A4%A）按不存在的路径处理
+    // Treat malformed percent encoding (such as /%E0%A4%A) as a missing path.
     return null;
   }
   if (decoded.includes('\0')) return null;
@@ -235,10 +253,10 @@ function normalizePublicPath(pathname) {
   return resolved.startsWith(config.publicDir + path.sep) ? resolved.slice(config.publicDir.length + 1) : null;
 }
 
-/* ---------------- 路由 ---------------- */
+/* ---------------- Routes ---------------- */
 
 async function handleRegister(req, res) {
-  if (!checkCsrf(req)) return fail(res, 403, 'CSRF 校验失败，请刷新页面重试');
+  if (!checkCsrf(req)) return fail(res, 403, 'CSRF check failed. Refresh the page and try again.');
 
   const ip = clientIp(req);
   const quotaRemaining = registerQuotaRemaining(ip);
@@ -246,7 +264,7 @@ async function handleRegister(req, res) {
     res.setHeader('retry-after', Math.ceil(quotaRemaining / 1000));
     return sendJson(res, 429, {
       ok: false,
-      message: `注册过于频繁，请 ${Math.ceil(quotaRemaining / 60000)} 分钟后再试`,
+      message: `Too many registration requests. Try again in ${Math.ceil(quotaRemaining / 60000)}m.`,
       retryAfter: Math.ceil(quotaRemaining / 1000),
     });
   }
@@ -258,57 +276,46 @@ async function handleRegister(req, res) {
   if (passError) return fail(res, 400, passError);
 
   const name = username.trim();
-  if (db.prepare('SELECT 1 FROM users WHERE username = ?').get(name)) return fail(res, 409, '用户名已被占用');
+  if (db.prepare('SELECT 1 FROM users WHERE username = ?').get(name)) return fail(res, 409, 'That username is already taken.');
 
   const hash = await hashPassword(password);
-  // 查重与 INSERT 之间有 await（bcrypt），并发同名注册可能同时通过上面的检查。
-  // 用 ON CONFLICT 让唯一约束原子地决定胜负，避免第二个请求变成 500。
+  // bcrypt yields between the lookup and INSERT, so both requests may pass the lookup.
+  // Use ON CONFLICT to let the unique constraint resolve the race without returning 500.
   const inserted = db.prepare(`INSERT INTO users (username, password_hash, created_at)
     VALUES (?, ?, ?) ON CONFLICT(username) DO NOTHING`).run(name, hash, now());
-  if (!inserted.changes) return fail(res, 409, '用户名已被占用');
+  if (!inserted.changes) return fail(res, 409, 'That username is already taken.');
   consumeRegisterQuota(ip);
-  return sendJson(res, 201, { ok: true, message: '注册成功，请登录' });
+  return sendJson(res, 201, { ok: true, message: 'Account created. Sign in to continue.' });
 }
 
 async function handleLogin(req, res) {
-  if (!checkCsrf(req)) return fail(res, 403, 'CSRF 校验失败，请刷新页面重试');
+  if (!checkCsrf(req)) return fail(res, 403, 'CSRF check failed. Refresh the page and try again.');
 
-  const ip = clientIp(req);
-  const lockedUntil = checkLocked(ip);
-  if (lockedUntil) {
-    const retryAfter = Math.ceil((lockedUntil - now()) / 1000);
-    res.setHeader('retry-after', retryAfter);
-    return sendJson(res, 429, {
-      ok: false,
-      message: `尝试次数过多，请 ${Math.ceil(retryAfter / 60)} 分钟后再试`,
-      retryAfter,
-    });
-  }
+  const body = await readJson(req);
+  const ipUntil = takeLoginIpSlot(clientIp(req));
+  if (ipUntil) return loginRateLimited(res, ipUntil, 'ip');
 
-  const { username, password } = await readJson(req);
-  const user = typeof username === 'string'
-    ? db.prepare('SELECT id, username, password_hash FROM users WHERE username = ?').get(username.trim())
-    : null;
+  const { username, password } = body ?? {};
+  if (validateUsername(username)) return fail(res, 401, 'Incorrect username or password.');
+  const account = username.trim();
+  const lockedUntil = checkLocked(account);
+  if (lockedUntil) return loginRateLimited(res, lockedUntil, 'account');
 
-  // 用户不存在时也跑一次 bcrypt，避免通过响应时间枚举用户名
+  const user = db.prepare('SELECT id, username, password_hash FROM users WHERE username = ?').get(account);
+  // Use the same bcrypt cost and rate limit for unknown usernames.
   const hash = user?.password_hash ?? dummyPasswordHash;
   const matched = await verifyPassword(String(password ?? ''), hash);
 
   if (!user || !matched) {
-    const until = recordFailure(ip);
-    if (until) {
-      const retryAfter = Math.ceil((until - now()) / 1000);
-      res.setHeader('retry-after', retryAfter);
-      return sendJson(res, 429, {
-        ok: false,
-        message: `失败次数过多，已锁定 ${Math.ceil(retryAfter / 60)} 分钟`,
-        retryAfter,
-      });
-    }
-    return fail(res, 401, '用户名或密码错误');
+    const until = recordFailure(account);
+    if (until) return loginRateLimited(res, until, 'account');
+    return fail(res, 401, 'Incorrect username or password.');
   }
 
-  clearFailures(ip);
+  // Another request may have locked the account while bcrypt ran.
+  const concurrentLock = checkLocked(account);
+  if (concurrentLock) return loginRateLimited(res, concurrentLock, 'account');
+  db.prepare('DELETE FROM login_account_attempts WHERE username = ?').run(account);
   const sid = createSession(user.id);
   const csrf = issueCsrfCookie(res);
   res.setHeader('set-cookie', [
@@ -319,7 +326,7 @@ async function handleLogin(req, res) {
 }
 
 async function handleLogout(req, res) {
-  if (!checkCsrf(req)) return fail(res, 403, 'CSRF 校验失败，请刷新页面重试');
+  if (!checkCsrf(req)) return fail(res, 403, 'CSRF check failed. Refresh the page and try again.');
   const sid = parseCookies(req.headers.cookie || '')[config.sessionCookie];
   if (sid) db.prepare('DELETE FROM sessions WHERE sid = ?').run(sid);
   res.setHeader('set-cookie', [
@@ -331,17 +338,11 @@ async function handleLogout(req, res) {
 
 async function handleMe(req, res) {
   const csrf = parseCookies(req.headers.cookie || '')[config.csrfCookie] || issueCsrfCookie(res);
-  const lockedUntil = checkLocked(clientIp(req));
-  const lockRemainingMs = lockedUntil ? Math.max(0, lockedUntil - now()) : 0;
   const user = currentUser(req);
-  if (!user) {
-    return sendJson(res, 200, { ok: true, user: null, csrfToken: csrf, lockRemainingMs });
-  }
   return sendJson(res, 200, {
     ok: true,
-    user: { id: user.id, username: user.username, createdAt: user.created_at },
+    user: user ? { id: user.id, username: user.username, createdAt: user.created_at } : null,
     csrfToken: csrf,
-    lockRemainingMs,
   });
 }
 
@@ -357,14 +358,15 @@ async function handlePage(req, res, page) {
 
 async function handleProfile(req, res) {
   const user = currentUser(req);
-  if (!user) return fail(res, 401, '请先登录');
+  if (!user) return fail(res, 401, 'Sign in first.');
   return sendJson(res, 200, { ok: true, user: { id: user.id, username: user.username, createdAt: user.created_at } });
 }
 
 async function handleDebugReset(req, res) {
-  // 仅测试用：清空限流记录，避免验证脚本互相污染
-  if (process.env.AUTH_DEMO_TEST !== '1') return fail(res, 404, '接口不存在');
-  clearFailures(clientIp(req));
+  // Test only: reset rate limits so tests do not interfere with one another.
+  if (process.env.AUTH_DEMO_TEST !== '1') return fail(res, 404, 'Endpoint not found.');
+  db.exec('DELETE FROM login_account_attempts');
+  db.prepare('DELETE FROM login_ip_attempts WHERE ip = ?').run(clientIp(req));
   clearRegisterQuota(clientIp(req));
   return sendJson(res, 200, { ok: true });
 }
@@ -384,18 +386,18 @@ async function route(req, res) {
 
   if (pathname.startsWith('/api/')) {
     const handlers = apiRoutes[pathname];
-    if (!handlers) return fail(res, 404, '接口不存在');
+    if (!handlers) return fail(res, 404, 'Endpoint not found.');
     const handler = handlers[method];
     if (!handler) {
       res.setHeader('allow', Object.keys(handlers).join(', '));
-      return fail(res, 405, '方法不允许');
+      return fail(res, 405, 'Method not allowed.');
     }
     return handler(req, res);
   }
 
   if (method !== 'GET') {
     res.setHeader('allow', 'GET');
-    return fail(res, 405, '方法不允许');
+    return fail(res, 405, 'Method not allowed.');
   }
   if (pathname === '/') return handlePage(req, res, currentUser(req) ? 'home.html' : 'login.html');
   if (pathname === '/login.html' || pathname === '/home.html') return handlePage(req, res, pathname.slice(1));
@@ -408,22 +410,26 @@ const server = http.createServer((req, res) => {
     const status = error.status || 500;
     if (status === 500) console.error(error);
     if (!res.headersSent) {
-      // 请求体超限时提前响应，连接不再复用，避免客户端继续发送
+      // Do not reuse the connection after rejecting an oversized request.
       if (status === 413) res.setHeader('connection', 'close');
-      fail(res, status, status === 500 ? '服务器内部错误' : error.message);
+      fail(res, status, status === 500 ? 'Internal server error.' : error.message);
     } else {
       res.end();
     }
   });
 });
 
-// 定期清理过期会话
+// Periodically clean up expired sessions and rate-limit records.
 const sweep = setInterval(() => {
-  db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(now());
+  const t = now();
+  db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(t);
+  db.prepare('DELETE FROM login_ip_attempts WHERE expires_at <= ?').run(t);
+  db.prepare('DELETE FROM login_account_attempts WHERE locked_until <= ? AND first_at <= ?')
+    .run(t, t - config.loginWindowMs);
 }, 60 * 60 * 1000);
 sweep.unref();
 
 server.listen(config.port, config.host, () => {
-  console.log(`认证演示已启动 → http://${config.host}:${config.port}`);
-  console.log(`数据库：${config.databaseFile}`);
+  console.log(`Auth Demo listening at http://${config.host}:${config.port}`);
+  console.log(`Database: ${config.databaseFile}`);
 });

@@ -1,5 +1,5 @@
-// 安全回归：针对已修复的边界缺陷做可重复验证。
-// 运行前提：AUTH_DEMO_TEST=1 启动服务（并发注册与计时测试需要重置限流记录）。
+// Security regression tests for previously fixed edge cases.
+// Start the server with AUTH_DEMO_TEST=1 so these tests can reset rate limits.
 const BASE = process.env.BASE || 'http://127.0.0.1:53001';
 const tag = Date.now().toString(36);
 const pass = 'Secret1234';
@@ -57,17 +57,17 @@ const median = values => {
 async function main() {
   const mode = await reset();
   if (mode.status === 404) {
-    console.error('需要以 AUTH_DEMO_TEST=1 启动服务，否则无法重置限流记录。');
+    console.error('Start the server with AUTH_DEMO_TEST=1 to reset rate limits.');
     process.exit(2);
   }
   if (mode.status !== 200) {
-    console.error(`重置限流接口异常：HTTP ${mode.status}`);
+    console.error(`Rate-limit reset failed: HTTP ${mode.status}`);
     process.exit(2);
   }
 
   const me = await request('/api/me');
   if (me.status !== 200 || !jar.csrf) {
-    console.error(`无法获取 CSRF token：HTTP ${me.status} ${me.text}`);
+    console.error(`Could not get a CSRF token: HTTP ${me.status} ${me.text}`);
     process.exit(2);
   }
 
@@ -78,11 +78,11 @@ async function main() {
     headers: { 'x-csrf-token': jar.csrf },
   });
   if (registered.status !== 201) {
-    console.error(`准备测试账号失败：HTTP ${registered.status} ${registered.text}`);
+    console.error(`Could not create the test account: HTTP ${registered.status} ${registered.text}`);
     process.exit(2);
   }
 
-  // 1. 登录耗时：不存在的用户也应付出与真实校验同量级的 bcrypt 代价
+  // 1. Timing: unknown usernames should incur a comparable bcrypt cost.
   const existingTimes = [];
   const missingTimes = [];
   for (let i = 0; i < 3; i += 1) {
@@ -93,12 +93,12 @@ async function main() {
   const existingMedian = median(existingTimes);
   const missingMedian = median(missingTimes);
   record(
-    '不存在用户的登录耗时不明显短于真实用户',
+    'Unknown usernames are not substantially faster to check',
     missingMedian >= Math.max(50, existingMedian * 0.5),
-    `已有用户 ${existingMedian.toFixed(0)}ms / 不存在 ${missingMedian.toFixed(0)}ms`,
+    `Existing: ${existingMedian.toFixed(0)}ms / missing: ${missingMedian.toFixed(0)}ms`,
   );
 
-  // 2. 并发同名注册：只能成功一次，其余必须 409 而不是 500
+  // 2. Concurrent duplicate registrations: one success and the rest 409, not 500.
   await reset();
   const duplicateUser = `dup_${tag}`;
   const duplicateResponses = await Promise.all(Array.from({ length: 4 }, () => request('/api/register', {
@@ -108,14 +108,14 @@ async function main() {
   })));
   const duplicateCodes = duplicateResponses.map(response => response.status).sort();
   record(
-    '并发同名注册只成功一次，其余返回 409',
+    'Only one concurrent registration succeeds; the rest return 409',
     duplicateCodes.filter(code => code === 201).length === 1 &&
       duplicateCodes.filter(code => code === 409).length === 3,
     duplicateCodes.join(','),
   );
   await reset();
 
-  // 3. 畸形 Cookie 不能把整条请求打成 500
+  // 3. A malformed cookie must not cause a 500.
   const badCookie = await request('/api/me', { cookie: 'sid=%' });
   let badCookieUser;
   try {
@@ -124,16 +124,16 @@ async function main() {
     badCookieUser = undefined;
   }
   record(
-    '畸形 Cookie 按未登录处理而不是 500',
+    'A malformed cookie is treated as signed out, not as a server error',
     badCookie.status === 200 && badCookieUser === null,
     `HTTP ${badCookie.status} ${badCookie.text.slice(0, 80)}`,
   );
 
-  // 4. 非法百分号编码按不存在的静态路径处理
+  // 4. Treat malformed percent encoding as a missing static path.
   const badPath = await request('/%E0%A4%A');
-  record('畸形 URL 编码返回 404 而不是 500', badPath.status === 404, `HTTP ${badPath.status}`);
+  record('Malformed URL encoding returns 404, not 500', badPath.status === 404, `HTTP ${badPath.status}`);
 
-  // 5. 请求体超限应拿到明确的 413，而不是连接被重置
+  // 5. An oversized body should return 413 instead of resetting the connection.
   let oversized;
   try {
     oversized = await request('/api/register', {
@@ -141,16 +141,34 @@ async function main() {
       body: { username: `big_${tag}`, password: 'x'.repeat(9000) },
       headers: { 'x-csrf-token': jar.csrf },
     });
-    record('超限请求返回 413 而不是连接重置', oversized.status === 413, `HTTP ${oversized.status} ${oversized.text.slice(0, 80)}`);
+    record('An oversized request returns 413 without resetting the connection', oversized.status === 413, `HTTP ${oversized.status} ${oversized.text.slice(0, 80)}`);
   } catch (error) {
-    record('超限请求返回 413 而不是连接重置', false, `请求失败：${error.message}`);
+    record('An oversized request returns 413 without resetting the connection', false, `Request failed: ${error.message}`);
   }
 
-  // 整个回归过程中不应出现任何 500
-  record('回归过程中没有 500 响应', !statuses.includes(500), statuses.join(','));
+  // 6. An account lockout must not affect other accounts on the same IP.
+  await reset();
+  const login = (username, password) => request('/api/login', {
+    method: 'POST', body: { username, password }, headers: { 'x-csrf-token': jar.csrf },
+  });
+  const failures = [];
+  for (let i = 0; i < 5; i += 1) failures.push(await login(user, 'WrongPass123'));
+  const lock = JSON.parse(failures.at(-1).text);
+  record('The fifth failure locks the account for five minutes',
+    failures.map(result => result.status).join(',') === '401,401,401,401,429' &&
+      lock.scope === 'account' && lock.retryAfter >= 299 && lock.retryAfter <= 300,
+    failures.at(-1).text);
+  const lockedUser = await login(` ${user} `, pass);
+  record('A locked account rejects the correct password', lockedUser.status === 429);
+  const otherUser = await login(duplicateUser, pass);
+  record('Another account on the same IP can still sign in', otherUser.status === 200, otherUser.text);
+  await reset();
+
+  // No request in this suite should return 500.
+  record('No 500 responses during the regression run', !statuses.includes(500), statuses.join(','));
 
   const failed = results.filter(result => !result.ok);
-  console.log(`\n合计 ${results.length} 项，通过 ${results.length - failed.length} 项，失败 ${failed.length} 项`);
+  console.log(`\n${results.length} tests: ${results.length - failed.length} passed, ${failed.length} failed`);
   if (failed.length) {
     for (const item of failed) console.log(`- ${item.name}${item.detail ? ` → ${item.detail}` : ''}`);
   }
@@ -158,6 +176,6 @@ async function main() {
 }
 
 main().catch(error => {
-  console.error('测试无法运行：', error);
+  console.error('Could not run tests:', error);
   process.exit(2);
 });
