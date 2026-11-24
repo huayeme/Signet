@@ -60,8 +60,8 @@ await page.goto(BASE + '/login.html');
 const nameCases = [
   ['2 characters', 'ab', false],
   ['3 characters', freeName(3), true],
-  ['20 characters', (`u${tag}x`.padEnd(20, 'y')).slice(0, 20), true],
-  ['21 characters', 'a'.repeat(21), false],
+  ['32 characters', (`u${tag}x`.padEnd(32, 'y')).slice(0, 32), true],
+  ['33 characters', 'a'.repeat(33), false],
   ['with spaces', 'a b c', false],
   ['with markup characters', 'ab<script>', false],
   ['with CJK characters', '\u90ED\u5C0F\u6797', false],

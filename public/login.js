@@ -20,7 +20,7 @@ const weakPasswords = new Set([
 ]);
 
 // Match the server's ASCII-only rules.
-const USERNAME_PATTERN = /^[A-Za-z0-9_.-]{3,20}$/;
+const USERNAME_PATTERN = /^[A-Za-z0-9_.-]{3,32}$/;
 const PASSWORD_PATTERN = /^[!-~]+$/;
 
 const loginUsername = loginForm.querySelector('input[name=username]');
@@ -203,7 +203,7 @@ document.querySelectorAll('.toggle').forEach(button => {
     const input = form.querySelector('input[name=password]');
     const visible = input.type === 'text';
     input.type = visible ? 'password' : 'text';
-    button.textContent = visible ? 'Show' : 'Hide';
+    // The eye / eye-off icons are toggled by CSS from aria-pressed.
     button.setAttribute('aria-label', visible ? 'Show password' : 'Hide password');
     button.setAttribute('aria-pressed', String(!visible));
     input.focus();
@@ -246,7 +246,7 @@ registerForm.addEventListener('submit', async event => {
   const { username, password, confirm } = Object.fromEntries(new FormData(registerForm));
   // Reject invalid input before sending it; the server still validates it.
   if (!USERNAME_PATTERN.test(username.trim())) {
-    show('register', 'Username must be 3–20 characters: letters, numbers, underscores, periods, or hyphens.', 'error');
+    show('register', 'Username must be 3–32 characters: letters, numbers, underscores, periods, or hyphens.', 'error');
     registerForm.querySelector('input[name=username]').focus();
     return;
   }

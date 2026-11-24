@@ -133,7 +133,7 @@ const loginToggle = page.locator('#login-form .toggle');
 await page.fill('#login-form [name=password]', pass);
 await loginToggle.click();
 record('D Password visibility', 'Clicking reveals the password', await page.evaluate(() => document.querySelector('#login-form [name=password]').type === 'text'));
-record('D Password visibility', 'The button label changes to Hide', (await loginToggle.textContent()).trim() === 'Hide');
+record('D Password visibility', 'The crossed eye replaces the open eye', await loginToggle.locator('.icon-eye-off').isVisible() && !(await loginToggle.locator('.icon-eye').isVisible()));
 record('D Password visibility', 'aria-pressed=true', (await loginToggle.getAttribute('aria-pressed')) === 'true');
 await shot(page, '03-password-visible');
 await loginToggle.click();

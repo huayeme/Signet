@@ -5,7 +5,7 @@ import { config } from './config.mjs';
 // Usernames and passwords use ASCII letters, digits, and permitted symbols.
 // ASCII-only usernames avoid lookalike characters from other scripts.
 // Password prehashing below handles bcrypt's byte limit independently.
-const USERNAME_PATTERN = /^[A-Za-z0-9_.-]{3,20}$/;
+const USERNAME_PATTERN = /^[A-Za-z0-9_.-]{3,32}$/;
 const PASSWORD_PATTERN = /^[!-~]+$/; // Visible ASCII, excluding spaces
 const ALLOWED_HINT = 'ASCII letters, numbers, and symbols';
 
@@ -56,7 +56,7 @@ export function validateUsername(username) {
   if (typeof username !== 'string') return 'Enter a username.';
   const value = username.trim();
   if (!USERNAME_PATTERN.test(value)) {
-    return 'Username must be 3–20 characters: letters, numbers, underscores, periods, or hyphens.';
+    return 'Username must be 3–32 characters: letters, numbers, underscores, periods, or hyphens.';
   }
   return null;
 }

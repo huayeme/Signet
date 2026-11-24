@@ -27,14 +27,25 @@
         <form id="login-form" autocomplete="on">
           <div class="field">
             <label for="login-username">Username</label>
-            <input id="login-username" name="username" autocomplete="username" required maxlength="20"
+            <input id="login-username" name="username" autocomplete="username" required maxlength="32"
                    inputmode="latin" spellcheck="false" autofocus>
           </div>
           <div class="field">
             <label for="login-password">Password</label>
             <span class="input-wrap">
               <input id="login-password" name="password" type="password" autocomplete="current-password" required maxlength="128">
-              <button type="button" class="toggle" data-target="login-form" aria-label="Show password" aria-pressed="false">Show</button>
+              <button type="button" class="toggle" data-target="login-form" aria-label="Show password" aria-pressed="false">
+                <svg class="icon icon-eye" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/>
+                  <circle cx="12" cy="12" r="3"/>
+                </svg>
+                <svg class="icon icon-eye-off" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <path d="M10.73 5.08A10.74 10.74 0 0 1 21.94 12a10.75 10.75 0 0 1-1.44 2.49"/>
+                  <path d="M14.08 14.16a3 3 0 0 1-4.24-4.24"/>
+                  <path d="M17.48 17.5a10.75 10.75 0 0 1-15.42-5.15 1 1 0 0 1 0-.7 10.75 10.75 0 0 1 4.45-5.14"/>
+                  <path d="m2.5 2.5 19 19"/>
+                </svg>
+              </button>
             </span>
           </div>
           <button class="primary" type="submit">Sign in</button>
@@ -51,16 +62,27 @@
         <form id="register-form" autocomplete="on">
           <div class="field">
             <label for="register-username">Username</label>
-            <input id="register-username" name="username" autocomplete="username" required maxlength="20"
+            <input id="register-username" name="username" autocomplete="username" required maxlength="32"
                    inputmode="latin" spellcheck="false" aria-describedby="username-hint">
-            <span class="field-hint" id="username-hint">3–20 letters, numbers, underscores, periods, or hyphens</span>
+            <span class="field-hint" id="username-hint">3–32 letters, numbers, underscores, periods, or hyphens</span>
           </div>
           <div class="field">
             <label for="register-password">Password</label>
             <span class="input-wrap">
               <input id="register-password" name="password" type="password" autocomplete="new-password" required maxlength="128"
                      aria-describedby="password-hint">
-              <button type="button" class="toggle" data-target="register-form" aria-label="Show password" aria-pressed="false">Show</button>
+              <button type="button" class="toggle" data-target="register-form" aria-label="Show password" aria-pressed="false">
+                <svg class="icon icon-eye" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/>
+                  <circle cx="12" cy="12" r="3"/>
+                </svg>
+                <svg class="icon icon-eye-off" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <path d="M10.73 5.08A10.74 10.74 0 0 1 21.94 12a10.75 10.75 0 0 1-1.44 2.49"/>
+                  <path d="M14.08 14.16a3 3 0 0 1-4.24-4.24"/>
+                  <path d="M17.48 17.5a10.75 10.75 0 0 1-15.42-5.15 1 1 0 0 1 0-.7 10.75 10.75 0 0 1 4.45-5.14"/>
+                  <path d="m2.5 2.5 19 19"/>
+                </svg>
+              </button>
             </span>
             <span class="field-hint" id="password-hint">8–128 ASCII letters, numbers, or symbols. No spaces.</span>
           </div>

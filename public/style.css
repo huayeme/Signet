@@ -223,19 +223,19 @@ input:-webkit-autofill:focus {
 
 /* Password visibility */
 .input-wrap { position: relative; display: block; }
-.input-wrap input { padding-right: 72px; }
+.input-wrap input { padding-right: 46px; }
 
 .input-wrap .toggle {
   position: absolute;
   top: 50%;
   right: 8px;
   transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 32px;
   height: 32px;
   margin: 0;
-  padding: 0 10px;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
+  padding: 0;
   color: var(--blue);
   background: transparent;
   border: 0;
@@ -252,6 +252,24 @@ input:-webkit-autofill:focus {
   outline: 2px solid var(--blue);
   outline-offset: 1px;
 }
+
+.input-wrap .toggle:disabled { opacity: 0.42; cursor: default; }
+
+/* Eye shows while masked; eye-off shows while the password is visible. */
+.toggle .icon {
+  display: block;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.toggle .icon-eye-off,
+.toggle[aria-pressed='true'] .icon-eye { display: none; }
+.toggle[aria-pressed='true'] .icon-eye-off { display: block; }
 
 /* Primary button */
 .primary {
