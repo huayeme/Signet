@@ -216,14 +216,16 @@ input:-webkit-autofill:focus {
 }
 
 .field-hint {
+  padding-inline: 2px;
   font-size: 12px;
   line-height: 1.5;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 /* Password visibility */
 .input-wrap { position: relative; display: block; }
 .input-wrap input { padding-right: 46px; }
+.input-wrap input::-ms-reveal { display: none; }
 
 .input-wrap .toggle {
   position: absolute;
@@ -236,7 +238,7 @@ input:-webkit-autofill:focus {
   height: 32px;
   margin: 0;
   padding: 0;
-  color: var(--blue);
+  color: var(--text-2);
   background: transparent;
   border: 0;
   border-radius: 9px;
@@ -244,8 +246,11 @@ input:-webkit-autofill:focus {
   transition: background-color 0.18s ease, color 0.18s ease;
 }
 
+.input-wrap input:placeholder-shown + .toggle { display: none; }
+
 .input-wrap .toggle:hover {
-  background: color-mix(in srgb, var(--blue) 9%, transparent);
+  color: var(--text);
+  background: var(--fill);
 }
 
 .input-wrap .toggle:focus-visible {
@@ -299,9 +304,10 @@ input:-webkit-autofill:focus {
   grid-template-columns: 1fr auto;
   align-items: center;
   gap: 10px;
-  margin-top: -6px;
+  padding-inline: 2px;
   font-size: 12px;
-  color: var(--text-3);
+  line-height: 1.5;
+  color: var(--text-2);
 }
 
 .strength[hidden] { display: none; }
@@ -323,15 +329,26 @@ input:-webkit-autofill:focus {
 
 /* Messages and footer */
 .message {
-  min-height: 18px;
-  margin: 10px 0 0;
+  margin: 0;
   font-size: 13px;
   line-height: 1.5;
   color: var(--text-2);
+  overflow-wrap: anywhere;
 }
 
-.message.error { color: var(--red); }
-.message.success { color: var(--green); }
+.message:not(:empty) { margin-top: 12px; }
+
+.message.error {
+  color: color-mix(in srgb, var(--red) 82%, var(--text));
+}
+
+.message.success:not(:empty) {
+  padding: 10px 12px;
+  color: var(--text);
+  background: color-mix(in srgb, var(--green) 8%, transparent);
+  border-inline-start: 2px solid var(--green);
+  border-radius: 8px;
+}
 
 .fineprint {
   margin: 14px 0 0;
@@ -363,10 +380,11 @@ input:-webkit-autofill:focus {
 /* Profile: grouped inset list */
 .profile {
   display: grid;
-  grid-template-columns: auto 1fr;
-  margin: 4px 0 24px;
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  margin: 0 0 24px;
   padding: 0;
-  background: var(--fill);
+  background: color-mix(in srgb, var(--fill) 55%, transparent);
+  border: 1px solid var(--hairline);
   border-radius: 16px;
   overflow: hidden;
 }
@@ -374,16 +392,19 @@ input:-webkit-autofill:focus {
 .profile dt,
 .profile dd {
   margin: 0;
-  padding: 14px 18px;
+  padding: 14px clamp(12px, 3vw, 18px);
   font-size: 14px;
+  line-height: 1.5;
 }
 
-.profile dt { color: var(--text-2); }
+.profile dt { color: var(--text-2); font-size: 13px; }
 
 .profile dd {
   color: var(--text);
   text-align: right;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .profile dt:not(:nth-child(-n + 2)),
@@ -430,6 +451,77 @@ input:-webkit-autofill:focus {
   h1 { font-size: 30px; }
   .card-head { margin-bottom: 24px; }
   .tabs { margin-bottom: 24px; }
+}
+
+/* Account screens share their backdrop and card proportions. */
+.account-page {
+  --bg: #f6f5f2;
+  --surface: rgb(255 255 255 / 88%);
+  --glow: rgb(148 170 196 / 13%);
+  --shadow: 0 2px 8px rgb(37 40 48 / 3%), 0 18px 44px -16px rgb(37 40 48 / 14%);
+  background-image: radial-gradient(ellipse at 50% 0%, var(--glow), transparent 65%);
+}
+
+.account-page .card {
+  padding-block: clamp(30px, 7vw, 42px) clamp(26px, 6vw, 34px);
+}
+
+.account-page .card-head { margin-bottom: 24px; }
+.account-page h1 { margin-bottom: 0; line-height: 1.2; }
+
+.account-page button:focus-visible {
+  outline-offset: 3px;
+}
+
+.auth-page .tabs [role="tab"]:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 0;
+  box-shadow: none;
+}
+
+.auth-page .tabs {
+  margin-bottom: 24px;
+  background: color-mix(in srgb, var(--fill) 75%, transparent);
+}
+
+.auth-page .tabs [aria-selected="true"]:not(:focus-visible) {
+  box-shadow: 0 1px 3px rgb(0 0 0 / 8%);
+}
+
+.auth-page .field { gap: 6px; }
+.auth-page input { --hairline-2: var(--hairline); }
+
+.auth-page .primary { font-weight: 600; }
+.auth-page .primary:not(:disabled) {
+  box-shadow: 0 4px 10px -4px color-mix(in srgb, var(--blue) 45%, transparent);
+}
+
+.auth-page .fineprint {
+  margin-top: 20px;
+  padding-top: 18px;
+}
+
+.auth-page .fineprint .link {
+  color: var(--text-2);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.auth-page .fineprint .link:hover,
+.auth-page .fineprint .link:focus-visible { color: var(--blue); }
+
+@media (max-width: 480px) {
+  .account-page { padding: clamp(24px, 7vw, 32px) 16px; }
+  .account-page .card { padding-inline: clamp(18px, 6vw, 28px); }
+}
+
+@media (prefers-color-scheme: dark) {
+  .account-page {
+    --bg: #121316;
+    --surface: rgb(29 31 36 / 92%);
+    --glow: rgb(135 158 199 / 11%);
+    --shadow: 0 2px 8px rgb(0 0 0 / 12%), 0 18px 44px -16px rgb(0 0 0 / 42%);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

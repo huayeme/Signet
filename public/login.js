@@ -198,16 +198,23 @@ loginUsername.addEventListener('input', paintLoginWait);
 /* ---------------- Form interactions ---------------- */
 
 document.querySelectorAll('.toggle').forEach(button => {
+  const input = document.getElementById(button.getAttribute('aria-controls'));
+
+  function setVisible(visible) {
+    input.type = visible ? 'text' : 'password';
+    button.setAttribute('aria-pressed', String(visible));
+  }
+
   button.addEventListener('click', () => {
-    const form = document.getElementById(button.dataset.target);
-    const input = form.querySelector('input[name=password]');
-    const visible = input.type === 'text';
-    input.type = visible ? 'password' : 'text';
-    // The eye / eye-off icons are toggled by CSS from aria-pressed.
-    button.setAttribute('aria-label', visible ? 'Show password' : 'Hide password');
-    button.setAttribute('aria-pressed', String(!visible));
+    if (!input.value) return;
+    setVisible(input.type === 'password');
     input.focus();
   });
+
+  input.addEventListener('input', () => {
+    if (!input.value && input.type === 'text') setVisible(false);
+  });
+  input.form.addEventListener('reset', () => setVisible(false));
 });
 
 registerForm.querySelector('input[name=password]').addEventListener('input', event => {
