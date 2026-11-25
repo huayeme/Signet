@@ -28,7 +28,7 @@ export const config = {
   csrfCookie: 'csrf',
   csrfHeader: 'x-csrf-token',
 
-  // Count failures per account; cap total attempts per IP in a separate short window.
+  // Count failures per account and source IP pair; cap total attempts per IP separately.
   loginWindowMs: int('AUTH_DEMO_LOGIN_WINDOW_SEC', 15 * 60) * 1000,
   loginMaxFailures: int('AUTH_DEMO_LOGIN_MAX_FAILURES', 5),
   loginLockMs: int('AUTH_DEMO_LOGIN_LOCK_MIN', 5) * 60 * 1000,

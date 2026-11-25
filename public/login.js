@@ -178,7 +178,7 @@ function paintLoginWait() {
   loginSubmit.disabled = active;
   loginSubmit.textContent = active ? `Wait ${formatWait(remaining)}` : 'Sign in';
   if (active) {
-    const subject = loginWait.scope === 'ip' ? 'Too many sign-in requests from this network' : 'Too many attempts for this account';
+    const subject = loginWait.scope === 'ip' ? 'Too many sign-in requests from this network' : 'Too many attempts for this account from this network';
     show('login', `${subject}. Try again in ${describeWait(remaining)}.`, 'error');
   } else if (showingWait) {
     show('login', remaining > 0 ? '' : 'You can try again now.', remaining > 0 ? '' : 'success');

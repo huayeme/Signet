@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { config } from './config.mjs';
 import { openDatabase } from './db.mjs';
+import { loginSignals, signalWindowMs } from './login-signals.mjs';
 import {
   hashPassword, verifyPassword, newSessionId, timingSafeEqual,
   validatePassword, validateUsername,
@@ -75,28 +76,80 @@ function issueCsrfCookie(res, token = newSessionId()) {
 
 /* ---------------- Rate limits ---------------- */
 
-function checkLocked(username) {
-  return db.prepare('SELECT locked_until FROM login_account_attempts WHERE username = ? AND locked_until > ?')
-    .get(username, now())?.locked_until ?? 0;
+function writeTransaction(work) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = work();
+    db.exec('COMMIT');
+    return result;
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
 }
 
-function recordFailure(username) {
+function checkLocked(username, ip) {
+  return db.prepare('SELECT locked_until FROM login_account_ip_attempts WHERE username = ? AND ip = ? AND locked_until > ?')
+    .get(username, ip, now())?.locked_until ?? 0;
+}
+
+function recordFailure(username, ip) {
   const t = now();
   // Start at one after a window or lock expires. Concurrent failures do not extend a lock.
   const reset = 'locked_until > 0 OR first_at <= :cutoff';
   const failures = `CASE WHEN ${reset} THEN 1 ELSE failures + 1 END`;
-  const row = db.prepare(`INSERT INTO login_account_attempts (username, failures, first_at, locked_until)
-    VALUES (:username, 1, :t, CASE WHEN :max = 1 THEN :until ELSE 0 END)
-    ON CONFLICT(username) DO UPDATE SET
+  const row = db.prepare(`INSERT INTO login_account_ip_attempts (username, ip, failures, first_at, locked_until)
+    VALUES (:username, :ip, 1, :t, CASE WHEN :max = 1 THEN :until ELSE 0 END)
+    ON CONFLICT(username, ip) DO UPDATE SET
       failures = ${failures},
       first_at = CASE WHEN ${reset} THEN :t ELSE first_at END,
       locked_until = CASE WHEN (${failures}) >= :max THEN :until ELSE 0 END
     WHERE locked_until <= :t
     RETURNING locked_until`).get({
-    username, t, cutoff: t - config.loginWindowMs, max: config.loginMaxFailures,
+    username, ip, t, cutoff: t - config.loginWindowMs, max: config.loginMaxFailures,
     until: t + config.loginLockMs,
   });
-  return row?.locked_until ?? checkLocked(username);
+  return row?.locked_until ?? checkLocked(username, ip);
+}
+
+// Reserve a slot before bcrypt without holding a database lock during the check.
+// Expiry lets a crashed process relinquish its reservations.
+const loginReservationTtlMs = 15 * 60 * 1000;
+
+function reserveLoginSlot(username, ip) {
+  return writeTransaction(() => {
+    const t = now();
+    const attempt = db.prepare(`SELECT failures, first_at, locked_until
+      FROM login_account_ip_attempts WHERE username = ? AND ip = ?`).get(username, ip);
+    if (attempt?.locked_until > t) return { until: attempt.locked_until };
+    const failures = attempt && !attempt.locked_until && attempt.first_at > t - config.loginWindowMs
+      ? attempt.failures : 0;
+    const { count: pending } = db.prepare(`SELECT COUNT(*) AS count FROM login_account_ip_pending
+      WHERE username = ? AND ip = ? AND expires_at > ?`).get(username, ip, t);
+    if (failures + pending >= config.loginMaxFailures) return { until: t + 1000 };
+
+    const id = newSessionId();
+    db.prepare('INSERT INTO login_account_ip_pending (id, username, ip, expires_at) VALUES (?, ?, ?, ?)')
+      .run(id, username, ip, t + loginReservationTtlMs);
+    return { id };
+  });
+}
+
+function releaseLoginSlot(id) {
+  return db.prepare('DELETE FROM login_account_ip_pending WHERE id = ? RETURNING expires_at').get(id);
+}
+
+function finishLoginSlot(id, username, ip, matched) {
+  return writeTransaction(() => {
+    const reservation = releaseLoginSlot(id);
+    if (!reservation || reservation.expires_at <= now()) return now() + 1000;
+    if (!matched) return recordFailure(username, ip);
+
+    const lockedUntil = checkLocked(username, ip);
+    if (lockedUntil) return lockedUntil;
+    db.prepare('DELETE FROM login_account_ip_attempts WHERE username = ? AND ip = ?').run(username, ip);
+    return 0;
+  });
 }
 
 function takeLoginIpSlot(ip) {
@@ -115,25 +168,32 @@ function takeLoginIpSlot(ip) {
 function loginRateLimited(res, until, scope) {
   const retryAfter = Math.max(1, Math.ceil((until - now()) / 1000));
   res.setHeader('retry-after', retryAfter);
-  const subject = scope === 'account' ? 'Too many attempts for this account' : 'Too many sign-in requests from this network';
+  const subject = scope === 'account' ? 'Too many attempts for this account from this network' : 'Too many sign-in requests from this network';
   return sendJson(res, 429, {
     ok: false, message: `${subject}. Try again in ${retryAfter}s.`, retryAfter, scope,
   });
 }
 
-// Limit successful registrations within the window. Check and increment separately
-// so requests that fail validation do not consume quota.
-function registerQuotaRemaining(ip) {
-  const t = now();
+// Limit successful registrations within the window.
+function registerQuotaRemaining(ip, t = now()) {
   const row = db.prepare('SELECT count, first_at FROM register_attempts WHERE ip = ?').get(ip);
-  if (!row || t - row.first_at > config.registerWindowMs) return 0;
+  if (!row || t - row.first_at >= config.registerWindowMs) return 0;
   return row.count >= config.registerMaxPerWindow ? row.first_at + config.registerWindowMs - t : 0;
 }
 
-function consumeRegisterQuota(ip) {
-  const t = now();
+function registerRateLimited(res, remaining) {
+  const retryAfter = Math.ceil(remaining / 1000);
+  res.setHeader('retry-after', retryAfter);
+  return sendJson(res, 429, {
+    ok: false,
+    message: `Too many registration requests. Try again in ${Math.ceil(remaining / 60000)}m.`,
+    retryAfter,
+  });
+}
+
+function consumeRegisterQuota(ip, t) {
   const row = db.prepare('SELECT count, first_at FROM register_attempts WHERE ip = ?').get(ip);
-  if (!row || t - row.first_at > config.registerWindowMs) {
+  if (!row || t - row.first_at >= config.registerWindowMs) {
     db.prepare(`INSERT INTO register_attempts (ip, count, first_at) VALUES (?, 1, ?)
       ON CONFLICT(ip) DO UPDATE SET count = 1, first_at = excluded.first_at`).run(ip, t);
     return;
@@ -260,14 +320,7 @@ async function handleRegister(req, res) {
 
   const ip = clientIp(req);
   const quotaRemaining = registerQuotaRemaining(ip);
-  if (quotaRemaining) {
-    res.setHeader('retry-after', Math.ceil(quotaRemaining / 1000));
-    return sendJson(res, 429, {
-      ok: false,
-      message: `Too many registration requests. Try again in ${Math.ceil(quotaRemaining / 60000)}m.`,
-      retryAfter: Math.ceil(quotaRemaining / 1000),
-    });
-  }
+  if (quotaRemaining) return registerRateLimited(res, quotaRemaining);
 
   const { username, password } = await readJson(req);
   const nameError = validateUsername(username);
@@ -279,44 +332,79 @@ async function handleRegister(req, res) {
   if (db.prepare('SELECT 1 FROM users WHERE username = ?').get(name)) return fail(res, 409, 'That username is already taken.');
 
   const hash = await hashPassword(password);
-  // bcrypt yields between the lookup and INSERT, so both requests may pass the lookup.
-  // Use ON CONFLICT to let the unique constraint resolve the race without returning 500.
-  const inserted = db.prepare(`INSERT INTO users (username, password_hash, created_at)
-    VALUES (?, ?, ?) ON CONFLICT(username) DO NOTHING`).run(name, hash, now());
-  if (!inserted.changes) return fail(res, 409, 'That username is already taken.');
-  consumeRegisterQuota(ip);
+  // The initial check can become stale while hashing. Commit the account and quota together.
+  const { remaining, created } = writeTransaction(() => {
+    const t = now();
+    const remaining = registerQuotaRemaining(ip, t);
+    if (remaining) return { remaining };
+    const inserted = db.prepare(`INSERT INTO users (username, password_hash, created_at)
+      VALUES (?, ?, ?) ON CONFLICT(username) DO NOTHING`).run(name, hash, t);
+    if (inserted.changes) consumeRegisterQuota(ip, t);
+    return { created: inserted.changes > 0 };
+  });
+  if (remaining) return registerRateLimited(res, remaining);
+  if (!created) return fail(res, 409, 'That username is already taken.');
   return sendJson(res, 201, { ok: true, message: 'Account created. Sign in to continue.' });
 }
 
+function recordLoginEvent(occurredAt, account, ip, result) {
+  const { lastInsertRowid } = db.prepare(`INSERT INTO login_events (occurred_at, username, ip, result)
+    VALUES (?, ?, ?, ?)`).run(occurredAt, account, ip, result);
+  if (!account || result === 'success') return;
+
+  const attempts = db.prepare(`SELECT occurred_at, username FROM login_events
+    WHERE ip = ? AND occurred_at BETWEEN ? AND ? AND username IS NOT NULL AND result <> 'success'
+    ORDER BY occurred_at DESC, id DESC LIMIT 60`).all(ip, occurredAt - signalWindowMs, occurredAt);
+  const signals = loginSignals(attempts, occurredAt);
+  if (!signals.length) return;
+  const insert = db.prepare('INSERT INTO login_risk_signals (login_event_id, signal) VALUES (?, ?)');
+  for (const signal of signals) insert.run(lastInsertRowid, signal);
+}
+
 async function handleLogin(req, res) {
+  // Use arrival time so bcrypt completion order does not determine request cadence.
+  const occurredAt = now();
   if (!checkCsrf(req)) return fail(res, 403, 'CSRF check failed. Refresh the page and try again.');
 
-  const body = await readJson(req);
-  const ipUntil = takeLoginIpSlot(clientIp(req));
-  if (ipUntil) return loginRateLimited(res, ipUntil, 'ip');
-
-  const { username, password } = body ?? {};
-  if (validateUsername(username)) return fail(res, 401, 'Incorrect username or password.');
-  const account = username.trim();
-  const lockedUntil = checkLocked(account);
-  if (lockedUntil) return loginRateLimited(res, lockedUntil, 'account');
-
-  const user = db.prepare('SELECT id, username, password_hash FROM users WHERE username = ?').get(account);
-  // Use the same bcrypt cost and rate limit for unknown usernames.
-  const hash = user?.password_hash ?? dummyPasswordHash;
-  const matched = await verifyPassword(String(password ?? ''), hash);
-
-  if (!user || !matched) {
-    const until = recordFailure(account);
-    if (until) return loginRateLimited(res, until, 'account');
+  const { username, password } = (await readJson(req)) ?? {};
+  const ip = clientIp(req);
+  const account = validateUsername(username) ? null : username.trim();
+  const recordFailureEvent = result => writeTransaction(() => recordLoginEvent(occurredAt, account, ip, result));
+  const rateLimited = (until, scope) => {
+    recordFailureEvent(scope === 'ip' ? 'ip_rate_limited' : 'account_rate_limited');
+    return loginRateLimited(res, until, scope);
+  };
+  const invalidCredentials = () => {
+    recordFailureEvent('invalid_credentials');
     return fail(res, 401, 'Incorrect username or password.');
-  }
+  };
 
-  // Another request may have locked the account while bcrypt ran.
-  const concurrentLock = checkLocked(account);
-  if (concurrentLock) return loginRateLimited(res, concurrentLock, 'account');
-  db.prepare('DELETE FROM login_account_attempts WHERE username = ?').run(account);
-  const sid = createSession(user.id);
+  const ipUntil = takeLoginIpSlot(ip);
+  if (ipUntil) return rateLimited(ipUntil, 'ip');
+  if (!account) return invalidCredentials();
+
+  const reservation = reserveLoginSlot(account, ip);
+  if (reservation.until) return rateLimited(reservation.until, 'account');
+
+  let user, matched, until;
+  try {
+    user = db.prepare('SELECT id, username, password_hash FROM users WHERE username = ?').get(account);
+    // Use the same bcrypt cost and rate limit for unknown usernames.
+    const hash = user?.password_hash ?? dummyPasswordHash;
+    const verified = await verifyPassword(String(password ?? ''), hash);
+    matched = Boolean(user && verified);
+    until = finishLoginSlot(reservation.id, account, ip, matched);
+  } catch (error) {
+    releaseLoginSlot(reservation.id);
+    throw error;
+  }
+  if (until) return rateLimited(until, 'account');
+  if (!matched) return invalidCredentials();
+  const sid = writeTransaction(() => {
+    const sid = createSession(user.id);
+    recordLoginEvent(occurredAt, account, ip, 'success');
+    return sid;
+  });
   const csrf = issueCsrfCookie(res);
   res.setHeader('set-cookie', [
     cookie(config.sessionCookie, sid, { maxAge: config.sessionTtlMs }),
@@ -365,7 +453,9 @@ async function handleProfile(req, res) {
 async function handleDebugReset(req, res) {
   // Test only: reset rate limits so tests do not interfere with one another.
   if (process.env.AUTH_DEMO_TEST !== '1') return fail(res, 404, 'Endpoint not found.');
-  db.exec('DELETE FROM login_account_attempts');
+  writeTransaction(() => {
+    db.exec('DELETE FROM login_account_ip_attempts; DELETE FROM login_account_ip_pending');
+  });
   db.prepare('DELETE FROM login_ip_attempts WHERE ip = ?').run(clientIp(req));
   clearRegisterQuota(clientIp(req));
   return sendJson(res, 200, { ok: true });
@@ -424,7 +514,8 @@ const sweep = setInterval(() => {
   const t = now();
   db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(t);
   db.prepare('DELETE FROM login_ip_attempts WHERE expires_at <= ?').run(t);
-  db.prepare('DELETE FROM login_account_attempts WHERE locked_until <= ? AND first_at <= ?')
+  db.prepare('DELETE FROM login_account_ip_pending WHERE expires_at <= ?').run(t);
+  db.prepare('DELETE FROM login_account_ip_attempts WHERE locked_until <= ? AND first_at <= ?')
     .run(t, t - config.loginWindowMs);
 }, 60 * 60 * 1000);
 sweep.unref();

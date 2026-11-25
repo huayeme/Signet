@@ -164,6 +164,28 @@ async function main() {
   record('Another account on the same IP can still sign in', otherUser.status === 200, otherUser.text);
   await reset();
 
+  // Count only successful registrations, even when requests overlap.
+  const registrations = await Promise.all(Array.from({ length: 12 }, (_, i) => request('/api/register', {
+    method: 'POST', body: { username: `quota_${tag}_${i}`, password: pass },
+    headers: { 'x-csrf-token': jar.csrf },
+  })));
+  const registrationCodes = registrations.map(result => result.status);
+  record('Concurrent registration stays within the default quota',
+    registrationCodes.filter(code => code === 201).length === 10 &&
+      registrationCodes.filter(code => code === 429).length === 2,
+    registrationCodes.join(','));
+
+  // A short retry means the request was refused before password verification.
+  const parallelLogins = await Promise.all(Array.from({ length: 12 }, () => login(user, 'WrongPass123')));
+  const loginCodes = parallelLogins.map(result => result.status);
+  const retryTimes = parallelLogins.filter(result => result.status === 429)
+    .map(result => JSON.parse(result.text).retryAfter);
+  record('Concurrent sign-ins reserve slots before password verification',
+    loginCodes.filter(code => code === 401).length === 4 && retryTimes.length === 8 &&
+      retryTimes.includes(1) && retryTimes.some(seconds => seconds >= 299 && seconds <= 300),
+    `${loginCodes.join(',')} / Retry: ${retryTimes.join(',')}`);
+  await reset();
+
   // No request in this suite should return 500.
   record('No 500 responses during the regression run', !statuses.includes(500), statuses.join(','));
 
