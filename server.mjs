@@ -327,11 +327,27 @@ function normalizeIp(raw) {
   return `${groups.slice(0, 4).join(':')}::/64`;
 }
 
+const ipToNumber = ip => {
+  const octets = ip.split('.').map(Number);
+  if (octets.length !== 4 || octets.some(n => !Number.isInteger(n) || n < 0 || n > 255)) return null;
+  return ((octets[0] << 24) | (octets[1] << 16) | (octets[2] << 8) | octets[3]) >>> 0;
+};
+
+function isTrustedProxy(address) {
+  const ip = address.startsWith('::ffff:') ? address.slice(7) : address;
+  if (!ip || ip.includes(':')) return false;
+  const value = ipToNumber(ip);
+  if (value === null) return false;
+  return config.trustedProxies.some(({ network, bits }) => bits === 0 || ((value ^ network) >>> (32 - bits)) === 0);
+}
+
+// Trust CF-Connecting-IP only when the peer is a configured proxy; otherwise use the socket address.
 const clientIp = req => {
+  const peer = req.socket.remoteAddress || '';
+  if (!isTrustedProxy(peer)) return normalizeIp(peer);
   const real = req.headers['cf-connecting-ip'];
   if (typeof real === 'string' && real.trim()) return normalizeIp(real);
-  const addr = req.socket.remoteAddress || '';
-  return normalizeIp(addr.startsWith('::ffff:') ? addr.slice(7) : addr);
+  return normalizeIp(peer);
 };
 
 /* ---------------- Static files ---------------- */
