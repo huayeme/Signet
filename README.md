@@ -1,21 +1,99 @@
-# Signet
+# Signet 接入与部署指南
 
-Signet 为 Node.js HTTP 应用提供账号注册、密码登录和服务端会话管理。认证数据保存在 SQLite 中；浏览器通过 `HttpOnly` Cookie 携带会话标识。可通过 `createSignet()` 接入现有服务，也可独立运行，使用自带的注册、登录和个人资料页面。
+Signet 为 Node.js HTTP 应用提供账号注册、密码登录和服务端会话管理。账号与会话保存在 SQLite 中，浏览器通过 Cookie 保持登录。
 
-## 运行服务
+- **已有主站？** 将 Signet 嵌入主站进程，继续使用主站的页面、域名和 HTTPS。无需另起认证服务。
+- **想直接使用注册和登录页面？** 独立运行 Signet，使用自带的注册、登录与个人资料页面。
 
-需要 Node.js 22.5 或更高版本。Node.js 22.5–22.12 需设置 `NODE_OPTIONS=--experimental-sqlite`。
+两种方式都需要 Node.js 22.5 或更新版本；使用 22.5–22.12 时，在启动进程前设置 `NODE_OPTIONS=--experimental-sqlite`。
+
+## 嵌入现有主站
+
+1. 在 Signet 仓库运行 `npm pack` 生成安装包。在主站目录安装这份文件：
+
+   ```sh
+   npm install /path/to/node-signet-1.0.0.tgz
+   ```
+
+2. 主站启动时创建一个 Signet 实例，数据库路径应指向可写的持久目录。先让 Signet 处理认证请求，再把其余请求交给主站路由。应在主站解析请求体之前交给 Signet，以便它读取登录和注册请求的 JSON。
+3. 主站提供登录和注册页面，使用下方的 [HTTP API](#http-api)。主站的受保护路由可用 `getUser()` 判断当前请求是否已登录；无有效会话返回 `null`，有会话返回 `{ id, username, createdAt }`。`createdAt` 为 Unix 毫秒时间戳。
+
+下面是完整的 Node.js HTTP 接入示例。在已有服务中，把同样的分发逻辑放进主站的请求处理器即可，不需要重新监听端口。
+
+```js
+import { createServer } from 'node:http';
+import { createSignet } from 'node-signet';
+
+const signet = createSignet({ dbPath: './data/signet.db' });
+
+const server = createServer(async (req, res) => {
+  try {
+    if (await signet.handle(req, res)) return;
+
+    const { pathname } = new URL(req.url, 'http://localhost');
+    if (req.method === 'GET' && pathname === '/account') {
+      const user = signet.getUser(req);
+      res.writeHead(user ? 200 : 401, {
+        'content-type': 'application/json; charset=utf-8',
+        'cache-control': 'no-store',
+      });
+      res.end(JSON.stringify(user ? { user } : { message: 'Sign in first.' }));
+      return;
+    }
+
+    res.writeHead(404).end('Not found');
+  } catch (error) {
+    console.error(error);
+    if (res.headersSent) res.destroy();
+    else res.writeHead(500).end('Internal server error');
+  }
+});
+
+server.listen(3000, '127.0.0.1');
+```
+
+`handle()` 返回 `true` 表示 Signet 已发送响应；返回 `false` 时，请继续执行主站路由。模块支持 ESM，并附带 TypeScript 类型声明。
+
+## 独立运行
+
+在 Signet 仓库目录运行：
 
 ```sh
 npm ci --omit=dev
 npm start
 ```
 
-访问 <http://127.0.0.1:53001>。默认数据库为项目目录下的 `data/signet.db`，首次启动时自动创建。
+打开 <http://127.0.0.1:53001>。首次启动时自动创建 `data/signet.db`；该路径可通过 `SIGNET_DB` 调整。
 
-## 接入应用
+## HTTPS 部署
 
-在本仓库执行 `npm pack`，在应用中安装生成的 `.tgz`。应用启动时创建认证实例，将请求交给 `handle()` 分发，并通过 `getUser()` 获取当前登录用户。参阅 [模块接入与 HTTP API](docs/http-api.md)。
+| 接入方式 | HTTPS 怎么开启 |
+| --- | --- |
+| 嵌入主站 | 继续使用主站的 HTTPS：可以由主站持有 TLS 证书，也可以由主站前的反向代理处理 TLS。认证接口与页面使用同一域名和端口。 |
+| 独立运行 | Signet 监听本机 HTTP。在反向代理上配置 HTTPS 证书，把外部 HTTPS 请求转发到 `http://127.0.0.1:53001`；将公开的 HTTP 地址重定向到 HTTPS。 |
+
+两种方式都应在进程启动前设置 `SIGNET_COOKIE_SECURE=1`，使浏览器只经 HTTPS 发送认证 Cookie。本地以 HTTP 调试时保留默认值 `0`。
+
+默认按连接对端地址限流。若反向代理会覆盖客户端传入的 `CF-Connecting-IP`，并写入真实来源地址，可用 `SIGNET_TRUSTED_PROXIES` 只信任该代理的 IPv4 地址或网段。未配置时，同一代理后的用户可能共用来源地址额度。
+
+上线后从浏览器打开 HTTPS 地址，注册并登录，刷新后确认仍保持登录；退出后确认受保护的页面或接口恢复到未登录状态。升级时继续使用原数据库路径，以保留账号与会话。
+
+## HTTP API
+
+浏览器使用同源请求。处理表单时，先调用 `GET /api/me` 获取 `csrfToken`；每个 `POST` 都通过 `X-CSRF-Token` 请求头传入该值。带请求体时使用 `Content-Type: application/json`。登录后浏览器会自动保存并发送 `HttpOnly` 会话 Cookie `sid`；登录会换发 CSRF 令牌，退出会清除令牌，因此下次提交前应重新调用 `GET /api/me`。
+
+| 方法与路径 | 请求体 | 成功响应 | 业务错误 |
+| --- | --- | --- | --- |
+| `GET /api/me` | 无 | `200 { ok, user, csrfToken }`；未登录时 `user: null` | — |
+| `POST /api/register` | `{ username, password }` | `201 { ok, message }`；不自动登录 | `400` 参数非法、`409` 用户名已占用、`429` 注册限流 |
+| `POST /api/login` | `{ username, password }` | `200 { ok, user }`，设置会话 Cookie；此处 `user` 只有 `id` 和 `username` | `401` 凭据无效、`429` 登录限流 |
+| `GET /api/profile` | 无 | `200 { ok, user }` | `401` 未登录 |
+| `POST /api/logout` | 无 | `200 { ok }`，清除当前会话和认证 Cookie | — |
+| `POST /api/logout-all` | 无 | `200 { ok, revoked }`，注销当前用户的所有会话；`revoked` 为删除的会话数 | `401` 未登录 |
+
+- 成功响应包含 `ok: true`；错误响应包含 `ok: false` 和 `message`。`/api/me` 和 `/api/profile` 返回的非空 `user` 包含 `id`、`username`、`createdAt`。
+- CSRF 校验失败返回 `403`，无效 JSON 返回 `400`，请求体超限返回 `413`。认证路径使用不支持的方法时返回 `405`，并在 `Allow` 中列出支持的方法。
+- 限流响应 `429` 同时返回 `Retry-After` 响应头和 JSON 字段 `retryAfter`，单位为秒。登录限流另含 `scope`：`account` 表示账号或账号与来源地址组合，`ip` 表示来源地址。
 
 ## 账号与会话
 
@@ -46,9 +124,3 @@ npm start
 | `SIGNET_REGISTER_MAX` | `10` | 每个来源在窗口内可创建的账号数 |
 | `SIGNET_REGISTER_WINDOW_MIN` | `60` | 注册计数窗口（分钟） |
 | `SIGNET_MAX_BODY_BYTES` | `8192` | 请求体大小上限（字节） |
-
-## 部署
-
-- 在反向代理上终止 TLS，并设置 `SIGNET_COOKIE_SECURE=1`。保持页面与认证 API 同源。
-- 默认使用连接对端作为来源地址。若代理会覆盖 `CF-Connecting-IP`，可用 `SIGNET_TRUSTED_PROXIES` 指定该代理的地址范围，使限流按实际客户端计数。
-- 将数据库放在有持久存储的可写目录。部署升级时，通过 `SIGNET_DB` 或 `dbPath` 继续指向已有数据库，以保留账号和会话。

@@ -13,8 +13,7 @@
     "index.d.mts",
     "server.mjs",
     "src/",
-    "public/",
-    "docs/http-api.md"
+    "public/"
   ],
   "engines": {
     "node": ">=22.5"
