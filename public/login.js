@@ -25,7 +25,7 @@ const PASSWORD_PATTERN = /^[!-~]+$/;
 
 const loginUsername = loginForm.querySelector('input[name=username]');
 const loginSubmit = loginForm.querySelector('button[type=submit]');
-const lockStorageKey = 'auth-demo:login-lock';
+const lockStorageKey = 'auth:login-lock';
 let lockTimer = null;
 let loginWait = null;
 let showingWait = false;

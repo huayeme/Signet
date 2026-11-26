@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import http from 'node:http';
 import test from 'node:test';
-import { createAuth } from 'auth-demo';
+import { createAuth } from 'node-session-authentication';
 
-test('mounts auth alongside host routes without starting the demo', async t => {
+test('mounts auth alongside host routes in the same HTTP server', async t => {
   const auth = createAuth({ dbPath: ':memory:' });
   const otherAuth = createAuth({ dbPath: ':memory:' });
   const server = http.createServer(async (req, res) => {

@@ -1,8 +1,8 @@
+import { baseUrl as BASE, resetRateLimits } from './environment.mjs';
 // End-to-end browser verification for sign-up, sign-in, protected pages, sign-out, CSRF, and lockout.
 import { chromium } from 'playwright';
 
-const BASE = process.env.BASE || 'http://127.0.0.1:53001';
-const user = `demo_${Date.now().toString(36)}`;
+const user = `flow_${Date.now().toString(36)}`;
 const pass = 'Secret1234';
 const results = [];
 const check = (name, condition, detail = '') => {
@@ -10,13 +10,13 @@ const check = (name, condition, detail = '') => {
   console.log(`${condition ? 'PASS' : 'FAIL'}  ${name}${detail ? '  → ' + detail : ''}`);
 };
 
-// Use the installed Chrome instead of downloading a Playwright browser.
+// Use the browser channel selected by the operator, or Playwright Chromium.
 const browser = await chromium.launch({
-  channel: process.env.BROWSER_CHANNEL || 'chrome',
+  channel: process.env.BROWSER_CHANNEL || undefined,
 });
 
 // Reset rate limits so previous runs do not affect this run.
-await fetch(BASE + '/api/debug/reset-attempts', { method: 'POST' });
+resetRateLimits();
 const context = await browser.newContext();
 const page = await context.newPage();
 
@@ -58,7 +58,7 @@ await page.waitForFunction(() => document.getElementById('register-message').tex
 check('Account created', true, await page.textContent('#register-message'));
 
 // 5. Try signing in with the wrong password.
-await fetch(BASE + '/api/debug/reset-attempts', { method: 'POST' });
+resetRateLimits();
 await page.fill('#login-form [name=username]', user);
 await page.fill('#login-form [name=password]', 'WrongPass123');
 await page.click('#login-form button[type=submit]');
@@ -88,7 +88,7 @@ const noCsrf = await page.evaluate(async () => {
 check('Writes without a CSRF header are rejected', noCsrf === 403, String(noCsrf));
 
 // 9. Consecutive failures trigger the account lockout.
-await fetch(BASE + '/api/debug/reset-attempts', { method: 'POST' });
+resetRateLimits();
 const attacker = await browser.newContext();
 const attackerPage = await attacker.newPage();
 await attackerPage.goto(BASE + '/login.html');
@@ -159,7 +159,7 @@ const wrongMethod = await page.evaluate(async () => (await fetch('/api/login')).
 check('GET /api/login returns 405', wrongMethod === 405, String(wrongMethod));
 
 // 17. Verify that a 72-byte prefix cannot authenticate as the full password.
-await fetch(BASE + '/api/debug/reset-attempts', { method: 'POST' }); // Clear the lockout from step 9.
+resetRateLimits(); // Clear the lockout from step 9.
 const longUser = `long_${Date.now().toString(36)}`;
 const longPass = `A1!${'x'.repeat(97)}`; // 100 characters, past bcrypt's 72-byte limit
 const prefixPass = `A1!${'x'.repeat(69)}`; // Exactly 72 characters
@@ -188,5 +188,5 @@ check('A non-ASCII password is rejected', rejected.pass === 400, `${rejected.pas
 await browser.close();
 
 const failed = results.filter(r => !r.ok);
-console.log(`\n${results.length} tests: ${results.length - failed.length} passed, ${failed.length} failed`);
+console.log(`\n${results.length} checks: ${results.length - failed.length} passed, ${failed.length} failed`);
 process.exit(failed.length ? 1 : 0);

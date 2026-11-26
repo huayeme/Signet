@@ -2,10 +2,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-// This demo uses Node's built-in node:sqlite. Consider MySQL or PostgreSQL for production.
-// This demo creates the required unique keys and a sessions(user_id) index.
-// In production, index sessions(expires_at) for cleanup.
-
 export function openDatabase(file) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);

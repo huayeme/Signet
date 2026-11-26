@@ -1,13 +1,12 @@
+import { baseUrl as BASE, databaseFile, resetRateLimits } from './environment.mjs';
 // Browser checks for password rules, form interactions, and overall UX.
-// Start with AUTH_DEMO_TEST=1 to allow rate-limit resets.
 import { chromium } from 'playwright';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
-const BASE = process.env.BASE || 'http://127.0.0.1:53001';
-const OUT = path.join(DIR, 'data', 'ux');
+const OUT = path.join(DIR, '../data/ux/interface');
 const pass = 'Secret1234';
 const tag = Date.now().toString(36);
 const results = [];
@@ -29,9 +28,8 @@ async function shot(page, name) {
   await page.screenshot({ path: path.join(OUT, `${name}.png`) });
 }
 
-const reset = () => fetch(BASE + '/api/debug/reset-attempts', { method: 'POST' });
 
-const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'chrome' });
+const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || undefined });
 const context = await browser.newContext({ viewport: { width: 900, height: 820 }, deviceScaleFactor: 2, locale: 'en-US' });
 const page = await context.newPage();
 
@@ -39,7 +37,7 @@ page.on('console', msg => { if (msg.type() === 'error') consoleIssues.push(msg.t
 page.on('pageerror', err => consoleIssues.push(`pageerror: ${err.message}`));
 page.on('response', res => { if (res.status() >= 400) badResponses.push(`${res.status()} ${res.request().method()} ${new URL(res.url()).pathname}`); });
 
-await reset();
+resetRateLimits();
 
 /* ============ A. First visit and keyboard access ============ */
 const first = await page.goto(BASE + '/');
@@ -61,8 +59,11 @@ const formSemantics = await page.evaluate(() => ({
 await page.focus('[name=username]');
 await page.keyboard.press('Tab');
 record('A First visit', 'Tab moves to the password field', await page.evaluate(() => document.activeElement?.name === 'password'));
+record('A First visit', 'The empty password field hides the visibility button', await page.locator('#login-form .toggle').isHidden());
+await page.locator('#login-password').fill(pass);
 await page.keyboard.press('Tab');
 record('A First visit', 'Tab moves to the password visibility button', await page.evaluate(() => document.activeElement?.classList.contains('toggle')));
+await page.locator('#login-password').clear();
 
 // Tabs: arrow-key navigation and deep links.
 await page.click('#tab-login');
@@ -94,7 +95,7 @@ const invalid = [
   ['Contains spaces', 'Abc 1234', 'Use only ASCII'],
 ];
 for (const [index, [label, value, expect]] of invalid.entries()) {
-  await reset();
+  resetRateLimits();
   await page.fill('#register-form [name=username]', `weak${index}_${tag}`);
   await page.fill('#register-form [name=password]', value);
   await page.fill('#register-form [name=confirm]', value);
@@ -118,7 +119,7 @@ record('C Username', 'The browser rejects a non-ASCII username', (await page.tex
   await page.textContent('#register-message'));
 
 // A 100-character ASCII password is within the 128-character limit.
-await reset();
+resetRateLimits();
 const longUserOk = `longok_${tag}`;
 await page.fill('#register-form [name=username]', longUserOk);
 const longPwd = `A1!${'x'.repeat(97)}`;
@@ -164,7 +165,7 @@ record('E Strength', 'Non-ASCII passwords show the ASCII requirement', (await pa
   (await page.textContent('#strength')).trim());
 
 /* ============ F. Registration and sign-in flow ============ */
-await reset();
+resetRateLimits();
 const user = `ux_${tag}`;
 await page.fill('#register-form [name=username]', user);
 await page.fill('#register-form [name=password]', pass);
@@ -180,7 +181,7 @@ record('F Registration', 'Focus moves to the sign-in password field', await page
 record('F Registration', 'Resetting the form hides the strength meter', await page.evaluate(() => document.getElementById('strength').hidden));
 
 // Wrong password.
-await reset();
+resetRateLimits();
 await page.fill('#login-form [name=password]', 'WrongPass123');
 await page.click('#login-form button[type=submit]');
 await page.screenshot({ path: path.join(OUT, 'tmp-loading.png'), clip: { x: 250, y: 220, width: 420, height: 300 } });
@@ -220,7 +221,7 @@ record('I Sign-out', 'Sign-out returns to the sign-in page', page.url().includes
 record('I Sign-out', 'The session cookie is cleared', !(await context.cookies()).some(c => c.name === 'sid' && c.value));
 
 /* ============ J. Lockout countdown ============ */
-await reset();
+resetRateLimits();
 await page.fill('#login-form [name=username]', user);
 for (let i = 0; i < 5; i += 1) {
   await page.fill('#login-form [name=password]', `Wrong${i}pass`);
@@ -273,8 +274,8 @@ const lockedApi = await page.evaluate(async ([username, password]) => {
 record('J Lockout', 'The locked account rejects the correct password and returns retryAfter',
   lockedApi.status === 429 && lockedApi.body.scope === 'account' && lockedApi.body.retryAfter > 0,
   JSON.stringify(lockedApi.body));
-await reset();
-await page.evaluate(() => sessionStorage.removeItem('auth-demo:login-lock'));
+resetRateLimits();
+await page.evaluate(() => sessionStorage.removeItem('auth:login-lock'));
 
 /* ============ K. Long passwords are not truncated ============ */
 await page.reload();
@@ -310,11 +311,11 @@ const fullTry = await page.evaluate(async ([u, p]) => {
   return res.status;
 }, [cnUser, cnLong]);
 record('K Long passwords', 'The full password successfully signs in', fullTry === 200, `HTTP ${fullTry}`);
-await reset();
+resetRateLimits();
 
 /* ============ L. Session expiry ============ */
 const { DatabaseSync } = await import('node:sqlite');
-const dbPath = process.env.AUTH_DEMO_DB || path.join(DIR, 'data', 'auth-demo.db');
+const dbPath = databaseFile;
 const db = new DatabaseSync(dbPath);
 db.prepare('UPDATE sessions SET expires_at = 1').run();
 const meAfter = await page.evaluate(async () => (await (await fetch('/api/me', { credentials: 'same-origin' })).json()).user);
@@ -329,7 +330,8 @@ const mobilePage = await mobile.newPage();
 await mobilePage.goto(BASE + '/login.html');
 await shot(mobilePage, '09-mobile-login');
 record('M Mobile', 'No horizontal scrolling at 375px', await mobilePage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
-await mobilePage.click('#login-form .toggle');
+await mobilePage.locator('#login-password').fill(pass);
+await mobilePage.locator('#login-form .toggle').tap();
 record('M Mobile', 'Tapping on a touchscreen reveals the password', await mobilePage.evaluate(() => document.querySelector('#login-form [name=password]').type === 'text'));
 await mobilePage.click('#tab-register');
 await shot(mobilePage, '10-mobile-register');
@@ -358,7 +360,7 @@ const noCsrf = await page.evaluate(async () => {
 });
 record('N API', 'Registration without CSRF is rejected', noCsrf === 403, String(noCsrf));
 
-await reset();
+resetRateLimits();
 const statuses = [];
 for (let i = 0; i < 11; i += 1) {
   const status = await page.evaluate(async ([u, i]) => {
@@ -372,7 +374,7 @@ for (let i = 0; i < 11; i += 1) {
   statuses.push(status);
 }
 record('N API', 'The 11th registration triggers a 429', statuses[10] === 429, statuses.join(','));
-await reset();
+resetRateLimits();
 
 const unexpected = consoleIssues.filter(line => !/status of (400|401|403|405|409|429)/.test(line));
 record('N Stability', 'No unexpected console errors', unexpected.length === 0, unexpected.join(' | ').slice(0, 300));
@@ -383,7 +385,7 @@ await browser.close();
 await fs.unlink(path.join(OUT, 'tmp-loading.png')).catch(() => {});
 
 const failed = results.filter(r => !r.ok);
-console.log(`\n${results.length} tests: ${results.length - failed.length} passed, ${failed.length} failed`);
+console.log(`\n${results.length} checks: ${results.length - failed.length} passed, ${failed.length} failed`);
 if (failed.length) {
   console.log('\nFailures:');
   for (const item of failed) console.log(`- [${item.group}] ${item.name}${item.detail ? ` → ${item.detail}` : ''}`);

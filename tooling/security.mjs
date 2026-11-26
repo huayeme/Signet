@@ -1,6 +1,5 @@
-// Security regression tests for previously fixed edge cases.
-// Start the server with AUTH_DEMO_TEST=1 so these tests can reset rate limits.
-const BASE = process.env.BASE || 'http://127.0.0.1:53001';
+import { baseUrl as BASE, resetRateLimits } from './environment.mjs';
+// Authentication security regression checks.
 const tag = Date.now().toString(36);
 const pass = 'Secret1234';
 const results = [];
@@ -37,7 +36,6 @@ function record(name, ok, detail = '') {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  → ${detail}` : ''}`);
 }
 
-const reset = () => fetch(BASE + '/api/debug/reset-attempts', { method: 'POST' });
 
 async function loginTiming(username) {
   const start = process.hrtime.bigint();
@@ -55,16 +53,7 @@ const median = values => {
 };
 
 async function main() {
-  const mode = await reset();
-  if (mode.status === 404) {
-    console.error('Start the server with AUTH_DEMO_TEST=1 to reset rate limits.');
-    process.exit(2);
-  }
-  if (mode.status !== 200) {
-    console.error(`Rate-limit reset failed: HTTP ${mode.status}`);
-    process.exit(2);
-  }
-
+  resetRateLimits();
   const me = await request('/api/me');
   if (me.status !== 200 || !jar.csrf) {
     console.error(`Could not get a CSRF token: HTTP ${me.status} ${me.text}`);
@@ -78,7 +67,7 @@ async function main() {
     headers: { 'x-csrf-token': jar.csrf },
   });
   if (registered.status !== 201) {
-    console.error(`Could not create the test account: HTTP ${registered.status} ${registered.text}`);
+    console.error(`Could not create the verification account: HTTP ${registered.status} ${registered.text}`);
     process.exit(2);
   }
 
@@ -88,7 +77,7 @@ async function main() {
   for (let i = 0; i < 3; i += 1) {
     existingTimes.push((await loginTiming(user)).ms);
     missingTimes.push((await loginTiming(`missing_${tag}_${i}`)).ms);
-    await reset();
+    resetRateLimits();
   }
   const existingMedian = median(existingTimes);
   const missingMedian = median(missingTimes);
@@ -99,7 +88,7 @@ async function main() {
   );
 
   // 2. Concurrent duplicate registrations: one success and the rest 409, not 500.
-  await reset();
+  resetRateLimits();
   const duplicateUser = `dup_${tag}`;
   const duplicateResponses = await Promise.all(Array.from({ length: 4 }, () => request('/api/register', {
     method: 'POST',
@@ -113,7 +102,7 @@ async function main() {
       duplicateCodes.filter(code => code === 409).length === 3,
     duplicateCodes.join(','),
   );
-  await reset();
+  resetRateLimits();
 
   // 3. A malformed cookie must not cause a 500.
   const badCookie = await request('/api/me', { cookie: 'sid=%' });
@@ -147,7 +136,7 @@ async function main() {
   }
 
   // 6. An account lockout must not affect other accounts on the same IP.
-  await reset();
+  resetRateLimits();
   const login = (username, password) => request('/api/login', {
     method: 'POST', body: { username, password }, headers: { 'x-csrf-token': jar.csrf },
   });
@@ -162,7 +151,7 @@ async function main() {
   record('A locked account rejects the correct password', lockedUser.status === 429);
   const otherUser = await login(duplicateUser, pass);
   record('Another account on the same IP can still sign in', otherUser.status === 200, otherUser.text);
-  await reset();
+  resetRateLimits();
 
   // Count only successful registrations, even when requests overlap.
   const registrations = await Promise.all(Array.from({ length: 12 }, (_, i) => request('/api/register', {
@@ -184,13 +173,13 @@ async function main() {
     loginCodes.filter(code => code === 401).length === 4 && retryTimes.length === 8 &&
       retryTimes.includes(1) && retryTimes.some(seconds => seconds >= 299 && seconds <= 300),
     `${loginCodes.join(',')} / Retry: ${retryTimes.join(',')}`);
-  await reset();
+  resetRateLimits();
 
   // No request in this suite should return 500.
   record('No 500 responses during the regression run', !statuses.includes(500), statuses.join(','));
 
   const failed = results.filter(result => !result.ok);
-  console.log(`\n${results.length} tests: ${results.length - failed.length} passed, ${failed.length} failed`);
+  console.log(`\n${results.length} checks: ${results.length - failed.length} passed, ${failed.length} failed`);
   if (failed.length) {
     for (const item of failed) console.log(`- ${item.name}${item.detail ? ` → ${item.detail}` : ''}`);
   }
@@ -198,6 +187,6 @@ async function main() {
 }
 
 main().catch(error => {
-  console.error('Could not run tests:', error);
+  console.error('Could not run checks:', error);
   process.exit(2);
 });

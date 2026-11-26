@@ -7,7 +7,6 @@ import { fail, send, sendError } from './responses.mjs';
 
 const { getUser, handle, sweepExpired } = createAuthInstance({
   dbPath: config.databaseFile,
-  testMode: process.env.AUTH_DEMO_TEST === '1',
 });
 
 /* ---------------- Static files ---------------- */
@@ -83,6 +82,6 @@ const sweep = setInterval(sweepExpired, 60 * 60 * 1000);
 sweep.unref();
 
 server.listen(config.port, config.host, () => {
-  console.log(`Auth Demo listening at http://${config.host}:${config.port}`);
+  console.log(`Authentication service listening at http://${config.host}:${server.address().port}`);
   console.log(`Database: ${config.databaseFile}`);
 });

@@ -37,7 +37,7 @@ export function timingSafeEqual(a, b) {
   return left.length === right.length && crypto.timingSafeEqual(left, right);
 }
 
-// Common weak passwords (case-insensitive). Use a larger breach corpus in production.
+// Built-in list of common passwords, compared case-insensitively.
 const weakPasswords = new Set([
   'password', 'password1', 'password123', '12345678', '123456789', '1234567890',
   'qwertyui', 'qwerty123', 'abc12345', 'abcd1234', 'admin123', 'iloveyou',

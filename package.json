@@ -1,5 +1,5 @@
 {
-  "name": "auth-demo",
+  "name": "node-session-authentication",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -25,13 +25,7 @@
     "node": ">=22.5"
   },
   "scripts": {
-    "start": "node server.mjs",
-    "test:module": "node --test module-test.mjs",
-    "verify": "node verify.mjs",
-    "test:ux": "node ux-test.mjs",
-    "test:edge": "node ux-edge-test.mjs",
-    "test:security": "node security-test.mjs",
-    "shot": "node shot.mjs"
+    "start": "node server.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3"

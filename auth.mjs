@@ -7,10 +7,10 @@ import {
 } from './security.mjs';
 import { fail, sendError, sendJson } from './responses.mjs';
 
-export function createAuthInstance({ dbPath, testMode = false }) {
+export function createAuthInstance({ dbPath }) {
   if (typeof dbPath !== 'string' || !dbPath.trim()) throw new TypeError('dbPath must be a non-empty string.');
   // Match bcrypt cost for unknown usernames without asynchronous initialization.
-  const dummyPasswordHash = hashPasswordSync(newSessionId());
+  const fallbackPasswordHash = hashPasswordSync(newSessionId());
   const db = openDatabase(dbPath);
   const now = () => Date.now();
 
@@ -200,10 +200,6 @@ export function createAuthInstance({ dbPath, testMode = false }) {
       return;
     }
     db.prepare('UPDATE register_attempts SET count = count + 1 WHERE ip = ?').run(ip);
-  }
-
-  function clearRegisterQuota(ip) {
-    db.prepare('DELETE FROM register_attempts WHERE ip = ?').run(ip);
   }
 
   /* ---------------- Sessions ---------------- */
@@ -408,7 +404,7 @@ export function createAuthInstance({ dbPath, testMode = false }) {
     try {
       user = db.prepare('SELECT id, username, password_hash FROM users WHERE username = ?').get(account);
       // Use the same bcrypt cost and rate limit for unknown usernames.
-      const hash = user?.password_hash ?? dummyPasswordHash;
+      const hash = user?.password_hash ?? fallbackPasswordHash;
       const verified = await verifyPassword(String(password ?? ''), hash);
       matched = Boolean(user && verified);
       until = finishLoginSlot(reservation.id, account, ip, matched);
@@ -475,16 +471,6 @@ export function createAuthInstance({ dbPath, testMode = false }) {
     return sendJson(res, 200, { ok: true, user });
   }
 
-  async function handleDebugReset(req, res) {
-    // Test only: reset rate limits so tests do not interfere with one another.
-    writeTransaction(() => {
-      db.exec('DELETE FROM login_account_ip_attempts; DELETE FROM login_account_ip_pending; DELETE FROM login_account_attempts');
-    });
-    db.prepare('DELETE FROM login_ip_attempts WHERE ip = ?').run(clientIp(req));
-    clearRegisterQuota(clientIp(req));
-    return sendJson(res, 200, { ok: true });
-  }
-
   const apiRoutes = {
     '/api/me': { GET: handleMe },
     '/api/profile': { GET: handleProfile },
@@ -493,8 +479,6 @@ export function createAuthInstance({ dbPath, testMode = false }) {
     '/api/logout': { POST: handleLogout },
     '/api/logout-all': { POST: handleLogoutAll },
   };
-
-  if (testMode) apiRoutes['/api/debug/reset-attempts'] = { POST: handleDebugReset };
 
   const sweepIntervalMs = 60 * 60 * 1000;
   let nextSweep = now() + sweepIntervalMs;

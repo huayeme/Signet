@@ -1,25 +1,20 @@
+import { baseUrl as BASE, databaseFile, resetRateLimits } from './environment.mjs';
 // Browser edge cases: input bounds, repeat submissions, Back navigation, and XSS.
 import { chromium } from 'playwright';
 import crypto from 'node:crypto';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-const DIR = path.dirname(fileURLToPath(import.meta.url));
-
-const BASE = process.env.BASE || 'http://127.0.0.1:53001';
 const tag = Date.now().toString(36);
 const results = [];
 const record = (name, ok, detail = '') => {
   results.push({ name, ok: Boolean(ok), detail });
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  → ${detail}` : ''}`);
 };
-const reset = () => fetch(BASE + '/api/debug/reset-attempts', { method: 'POST' });
 const { DatabaseSync } = await import('node:sqlite');
-const dbPath = process.env.AUTH_DEMO_DB || path.join(DIR, 'data', 'auth-demo.db');
+const dbPath = databaseFile;
 const db = new DatabaseSync(dbPath);
 
 // The short username generator has a small namespace and may collide across runs.
-// Pick an unused name so the boundary tests are repeatable.
+// Pick an unused name so the boundary checks are repeatable.
 function freeName(length) {
   const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
   for (;;) {
@@ -28,7 +23,7 @@ function freeName(length) {
   }
 }
 
-const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'chrome' });
+const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || undefined });
 const context = await browser.newContext({ viewport: { width: 900, height: 760 }, locale: 'en-US' });
 const page = await context.newPage();
 
@@ -53,7 +48,7 @@ async function apiLogin(user, password) {
   }, [user, password]);
 }
 
-await reset();
+resetRateLimits();
 await page.goto(BASE + '/login.html');
 
 // 1. Username bounds (use unique names to avoid collisions with previous runs).
@@ -93,13 +88,13 @@ for (const [index, [label, pwd, shouldPass]] of pwdCases.entries()) {
   record(`Password ${label}`, (r.status === 201) === shouldPass, `HTTP ${r.status} ${r.body.message ?? ''}`);
 }
 // Reject passwords containing spaces rather than trimming them.
-await reset();
+resetRateLimits();
 const spaceUser = `sp_${tag}`;
 const spaceReg = await apiRegister(spaceUser, ' Abc1234 ');
 record('Passwords containing spaces are rejected', spaceReg.status === 400, `HTTP ${spaceReg.status} ${spaceReg.body.message ?? ''}`);
 
 // 4. Concurrent logins for one account can create separate sessions.
-await reset();
+resetRateLimits();
 const multiUser = `multi_${tag}`;
 await apiRegister(multiUser, 'Secret1234');
 const c1 = await browser.newContext();
@@ -130,7 +125,7 @@ await c1.close();
 await c2.close();
 
 // 5. Repeated clicks on the sign-in button.
-await reset();
+resetRateLimits();
 await page.context().clearCookies();
 const dblUser = `dbl_${tag}`;
 await page.goto(BASE + '/login.html');
@@ -195,16 +190,17 @@ const labelLinked = await page.getByLabel('Password', { exact: true }).count();
 record('The password field has an accessible label', labelLinked >= 1, `${labelLinked} matches`);
 
 // 11. Password visibility and confirmation controls.
-const toggleCount = await page.locator('.toggle').count();
-record('UI', 'Both forms have a password visibility toggle', toggleCount === 2, `${toggleCount} toggles`);
+const signInToggle = await page.locator('#login-form .toggle[aria-controls=login-password]').count();
+const signUpToggle = await page.locator('#register-form .toggle[aria-controls=register-password]').count();
+record('Both forms have a password visibility toggle', signInToggle === 1 && signUpToggle === 1);
 const confirmCount = await page.locator('#register-form [name=confirm]').count();
-record('UI', 'The registration form has a confirmation field', confirmCount === 1, `${confirmCount} fields`);
+record('The registration form has a confirmation field', confirmCount === 1, `${confirmCount} fields`);
 
 await browser.close();
 db.close();
 
 const failed = results.filter(r => !r.ok);
-console.log(`\n${results.length} tests: ${results.length - failed.length} passed, ${failed.length} failed`);
+console.log(`\n${results.length} checks: ${results.length - failed.length} passed, ${failed.length} failed`);
 for (const item of failed) console.log(`- ${item.name}${item.detail ? ` → ${item.detail}` : ''}`);
 // Return a nonzero exit code if any check fails.
 process.exit(failed.length ? 1 : 0);
