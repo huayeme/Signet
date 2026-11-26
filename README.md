@@ -1,6 +1,6 @@
 # 认证演示：密码 + Session Cookie
 
-一个独立于 pi-web 的可运行示例，演示“密码认证 + 外围安全实践”的经典组合。项目自带 `package.json`，不依赖 pi-web 的目录结构或 `node_modules`。
+一个独立于 PiWeb 的可运行示例，演示“密码认证 + 外围安全实践”的经典组合。项目自带 `package.json`，不依赖 PiWeb 的目录结构或 `node_modules`。
 
 ## 账号体系约定
 
