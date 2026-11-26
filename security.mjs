@@ -19,6 +19,10 @@ export function hashPassword(plain) {
   return bcrypt.hash(prehash(plain), config.bcryptRounds);
 }
 
+export function hashPasswordSync(plain) {
+  return bcrypt.hashSync(prehash(plain), config.bcryptRounds);
+}
+
 export function verifyPassword(plain, hash) {
   return bcrypt.compare(prehash(plain), hash);
 }

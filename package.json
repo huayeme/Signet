@@ -3,12 +3,30 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Standalone password and server-side session authentication demo",
+  "description": "Password and server-side session authentication for Node.js HTTP servers",
+  "exports": {
+    "types": "./index.d.mts",
+    "import": "./index.mjs"
+  },
+  "files": [
+    "index.mjs",
+    "index.d.mts",
+    "auth.mjs",
+    "config.mjs",
+    "db.mjs",
+    "login-signals.mjs",
+    "responses.mjs",
+    "security.mjs",
+    "server.mjs",
+    "public/",
+    "docs/auth-api.md"
+  ],
   "engines": {
     "node": ">=22.5"
   },
   "scripts": {
     "start": "node server.mjs",
+    "test:module": "node --test module-test.mjs",
     "verify": "node verify.mjs",
     "test:ux": "node ux-test.mjs",
     "test:edge": "node ux-edge-test.mjs",

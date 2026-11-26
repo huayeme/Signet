@@ -22,14 +22,18 @@
 | SHA-256 预哈希 + bcrypt（代价因子 12），消除 72 字节截断 | `security.mjs` |
 | 密码策略：长度、字符集、非纯数字、非重复字符、弱口令表 | `security.mjs` |
 | 密码策略在服务端强制执行，前端只做即时提示 | `security.mjs` / `public/login.js` |
-| 会话存服务端，Cookie 只存随机 sid | `server.mjs` `createSession` |
-| Cookie 安全属性：HttpOnly / SameSite=Lax | `server.mjs` `cookie()` |
-| CSRF 双提交令牌（登录、注册、退出当前会话或全部会话均需校验） | `server.mjs` `checkCsrf()` |
-| 登录限流：同一用户名＋来源 IP 在 15 分钟内失败 5 次，限制该组合 5 分钟；同一用户名跨来源累计失败 15 次，限制该用户名 60 分钟；每个来源 IP 每 60 秒最多 60 次登录提交 | `server.mjs` `recordFailure()` / `recordAccountFailure()` / `takeLoginIpSlot()` |
-| 注册限流：同一 IP 每小时最多 10 个账号 | `server.mjs` `registerQuotaRemaining()` |
-| 防用户名枚举（用户不存在也跑一次 bcrypt） | `server.mjs` `handleLogin` |
-| 未支持的方法返回 405 并带 Allow | `server.mjs` `route()` |
-| 请求体上限、静态文件路径穿越防护、CSP 等安全响应头 | `server.mjs` |
+| 会话存服务端，Cookie 只存随机 sid | `auth.mjs` `createSession` |
+| Cookie 安全属性：HttpOnly / SameSite=Lax | `auth.mjs` `cookie()` |
+| CSRF 双提交令牌（登录、注册、退出当前会话或全部会话均需校验） | `auth.mjs` `checkCsrf()` |
+| 登录限流：同一用户名＋来源 IP 在 15 分钟内失败 5 次，限制该组合 5 分钟；同一用户名跨来源累计失败 15 次，限制该用户名 60 分钟；每个来源 IP 每 60 秒最多 60 次登录提交 | `auth.mjs` `recordFailure()` / `recordAccountFailure()` / `takeLoginIpSlot()` |
+| 注册限流：同一 IP 每小时最多 10 个账号 | `auth.mjs` `registerQuotaRemaining()` |
+| 防用户名枚举（用户不存在也跑一次 bcrypt） | `auth.mjs` `handleLogin` |
+| 未支持的方法返回 405 并带 Allow | `auth.mjs` `handle()` / `server.mjs` `route()` |
+| 请求体上限、静态文件路径穿越防护、CSP 等安全响应头 | `auth.mjs` / `server.mjs` / `responses.mjs` |
+
+## 作为模块接入
+
+在本仓库执行 `npm pack`，将生成的 `.tgz` 安装到主站。模块导出 `createAuth({ dbPath })`，主站可用返回的 `handle` 处理认证路由，用 `getUser` 读取当前用户，无需另启认证服务。详见 [模块接口与接入示例](docs/auth-api.md#npm-模块接口)。
 
 ## 接口
 
@@ -47,7 +51,7 @@
 
 ## 运行
 
-需要 Node.js 22.5+（使用 `node:sqlite`）。
+需要 Node.js 22.5+（22.5–22.12 需设置 `NODE_OPTIONS=--experimental-sqlite`）。
 
 ```bash
 npm install
@@ -58,6 +62,8 @@ npm start
 数据存 `data/auth-demo.db`（已 gitignore），删掉即可重置。
 
 ## 验证
+
+`npm run test:module` 无需启动独立服务，用于验证模块接入和会话流程。
 
 测试脚本要求服务以测试模式启动（`/api/debug/reset-attempts` 只在 `AUTH_DEMO_TEST=1` 时开放）：
 
@@ -75,7 +81,7 @@ AUTH_DEMO_TEST=1 npm start
 npm run verify      # 基础端到端，22 项
 npm run test:ux     # 浏览器体验实测，66 项
 npm run test:edge   # 边界与异常，30 项
-npm run test:security  # 安全回归，9 项
+npm run test:security  # 安全回归，11 项
 npm run shot        # 可选：生成登录页与个人中心截图
 ```
 
