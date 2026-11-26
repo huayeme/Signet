@@ -5,7 +5,7 @@
 模块通过 ESM 导入，并附带 TypeScript 类型声明。在本仓库执行 `npm pack`，然后在应用目录安装生成的包：
 
 ```bash
-npm install /path/to/node-session-authentication-1.0.0.tgz
+npm install /path/to/node-signet-1.0.0.tgz
 ```
 
 应用启动时创建认证实例，将每个请求先交给认证模块，再分发给应用路由。需要 Node.js 22.5+（22.5–22.12 需加 `--experimental-sqlite`）。
@@ -19,26 +19,26 @@ export interface User {
   createdAt: number; // Unix timestamp in milliseconds
 }
 
-export function createAuth(options: { dbPath: string }): {
+export function createSignet(options: { dbPath: string }): {
   handle(req: IncomingMessage, res: ServerResponse): Promise<boolean>;
   getUser(req: IncomingMessage): User | null;
 };
 ```
 
-- `dbPath`：SQLite 数据库路径。每个应用进程启动时创建一次认证实例。HTTPS 部署在启动前设置 `AUTH_COOKIE_SECURE=1`，其他选项见 [配置](../README.md#配置)。
+- `dbPath`：SQLite 数据库路径。每个应用进程启动时创建一次认证实例。HTTPS 部署在启动前设置 `SIGNET_COOKIE_SECURE=1`，其他选项见 [配置](../README.md#配置)。
 - `handle`：处理并响应认证路由后返回 `true`。返回 `false` 时，由应用继续处理，请求体和响应均保持原状。
 - `getUser`：验证请求里的会话 Cookie，返回用户；无有效会话时返回 `null`。应用可据此为受保护的接口返回 `401`。
 
 在应用路由前挂载认证：
 
 ```js
-import { createAuth } from 'node-session-authentication';
+import { createSignet } from 'node-signet';
 
-const auth = createAuth({ dbPath: '/var/lib/application/auth.db' });
+const signet = createSignet({ dbPath: '/var/lib/application/signet.db' });
 
 async function dispatch(req, res) {
-  if (await auth.handle(req, res)) return;
-  if (req.url === '/api/orders' && !auth.getUser(req)) {
+  if (await signet.handle(req, res)) return;
+  if (req.url === '/api/orders' && !signet.getUser(req)) {
     res.writeHead(401, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ ok: false, message: 'Sign in first.' }));
     return;
@@ -51,7 +51,7 @@ async function dispatch(req, res) {
 
 ## HTTP API
 
-通过同源请求调用。登录后的会话由 `HttpOnly` 的 `sid` Cookie 携带，前端不需要读取或保存它。HTTPS 部署开启 `AUTH_COOKIE_SECURE=1`。
+通过同源请求调用。登录后的会话由 `HttpOnly` 的 `sid` Cookie 携带，前端不需要读取或保存它。HTTPS 部署开启 `SIGNET_COOKIE_SECURE=1`。
 
 | 方法与路径 | 请求体 | 成功响应 | 业务错误 |
 | --- | --- | --- | --- |
@@ -86,4 +86,4 @@ async function signIn(username, password) {
 }
 ```
 
-实现来源：[模块入口](../index.mjs)、[认证路由](../auth.mjs)、[Cookie 和 CSRF 配置](../config.mjs)。
+实现来源：[模块入口](../index.mjs)、[认证路由](../src/signet.mjs)、[Cookie 和 CSRF 配置](../src/config.mjs)。

@@ -7,7 +7,7 @@ import {
 } from './security.mjs';
 import { fail, sendError, sendJson } from './responses.mjs';
 
-export function createAuthInstance({ dbPath }) {
+export function createSignetInstance({ dbPath }) {
   if (typeof dbPath !== 'string' || !dbPath.trim()) throw new TypeError('dbPath must be a non-empty string.');
   // Match bcrypt cost for unknown usernames without asynchronous initialization.
   const fallbackPasswordHash = hashPasswordSync(newSessionId());

@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const cwd = fileURLToPath(new URL('..', import.meta.url));
 const suites = ['module', 'security', 'account-flow', 'interface', 'boundaries'];
 const selected = process.argv.slice(2);
-const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.toUpperCase().startsWith('AUTH_')));
+const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.toUpperCase().startsWith('SIGNET_')));
 
 async function run(args, environment = env) {
   const child = spawn(process.execPath, [...process.execArgv, ...args], { cwd, env: environment, stdio: 'inherit' });
@@ -18,14 +18,14 @@ async function run(args, environment = env) {
 }
 
 async function runWithService(suite) {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'auth-verification-'));
-  const db = path.join(dir, 'auth.db');
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'signet-verification-'));
+  const db = path.join(dir, 'signet.db');
   try {
     const child = spawn(process.execPath, [...process.execArgv, '--input-type=module', '--eval', `
-      import { config } from './config.mjs';
+      import { config } from './src/config.mjs';
       config.port = 0;
       await import('./server.mjs');
-    `], { cwd, env: { ...env, AUTH_DB: db }, stdio: ['ignore', 'pipe', 'inherit'] });
+    `], { cwd, env: { ...env, SIGNET_DB: db }, stdio: ['ignore', 'pipe', 'inherit'] });
     const closed = once(child, 'close');
     const lines = readline.createInterface({ input: child.stdout });
     try {
@@ -36,7 +36,7 @@ async function runWithService(suite) {
         });
         closed.then(([code, signal]) => reject(new Error(`Signet exited with ${signal ?? code}.`)), reject);
       });
-      await run([`tooling/${suite}.mjs`], { ...env, AUTH_VERIFICATION_URL: url, AUTH_VERIFICATION_DB: db });
+      await run([`tooling/${suite}.mjs`], { ...env, SIGNET_VERIFICATION_URL: url, SIGNET_VERIFICATION_DB: db });
     } finally {
       lines.close();
       child.kill();

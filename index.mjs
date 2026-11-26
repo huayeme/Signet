@@ -1,6 +1,6 @@
-import { createAuthInstance } from './auth.mjs';
+import { createSignetInstance } from './src/signet.mjs';
 
-export function createAuth({ dbPath }) {
-  const { handle, getUser } = createAuthInstance({ dbPath });
+export function createSignet({ dbPath }) {
+  const { handle, getUser } = createSignetInstance({ dbPath });
   return { handle, getUser };
 }

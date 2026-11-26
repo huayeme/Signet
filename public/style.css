@@ -473,42 +473,42 @@ input:-webkit-autofill:focus {
   outline-offset: 3px;
 }
 
-.auth-page .tabs [role="tab"]:focus-visible {
+.signet-page .tabs [role="tab"]:focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 0;
   box-shadow: none;
 }
 
-.auth-page .tabs {
+.signet-page .tabs {
   margin-bottom: 24px;
   background: color-mix(in srgb, var(--fill) 75%, transparent);
 }
 
-.auth-page .tabs [aria-selected="true"]:not(:focus-visible) {
+.signet-page .tabs [aria-selected="true"]:not(:focus-visible) {
   box-shadow: 0 1px 3px rgb(0 0 0 / 8%);
 }
 
-.auth-page .field { gap: 6px; }
-.auth-page input { --hairline-2: var(--hairline); }
+.signet-page .field { gap: 6px; }
+.signet-page input { --hairline-2: var(--hairline); }
 
-.auth-page .primary { font-weight: 600; }
-.auth-page .primary:not(:disabled) {
+.signet-page .primary { font-weight: 600; }
+.signet-page .primary:not(:disabled) {
   box-shadow: 0 4px 10px -4px color-mix(in srgb, var(--blue) 45%, transparent);
 }
 
-.auth-page .fineprint {
+.signet-page .fineprint {
   margin-top: 20px;
   padding-top: 18px;
 }
 
-.auth-page .fineprint .link {
+.signet-page .fineprint .link {
   color: var(--text-2);
   text-decoration: underline;
   text-underline-offset: 0.2em;
 }
 
-.auth-page .fineprint .link:hover,
-.auth-page .fineprint .link:focus-visible { color: var(--blue); }
+.signet-page .fineprint .link:hover,
+.signet-page .fineprint .link:focus-visible { color: var(--blue); }
 
 @media (max-width: 480px) {
   .account-page { padding: clamp(24px, 7vw, 32px) 16px; }

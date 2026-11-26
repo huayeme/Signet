@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 
-export const baseUrl = process.env.AUTH_VERIFICATION_URL;
-export const databaseFile = process.env.AUTH_VERIFICATION_DB;
+export const baseUrl = process.env.SIGNET_VERIFICATION_URL;
+export const databaseFile = process.env.SIGNET_VERIFICATION_DB;
 
 if (!baseUrl || !databaseFile) {
   throw new Error('Run this check with node tooling/check.mjs.');

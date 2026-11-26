@@ -1,4 +1,4 @@
-// Auth page: tabs, double-submit CSRF tokens, password strength, and lockout timers.
+// Sign-in page: tabs, double-submit CSRF tokens, password strength, and lockout timers.
 
 const loginMsg = document.getElementById('message');
 const registerMsg = document.getElementById('register-message');
@@ -25,7 +25,7 @@ const PASSWORD_PATTERN = /^[!-~]+$/;
 
 const loginUsername = loginForm.querySelector('input[name=username]');
 const loginSubmit = loginForm.querySelector('button[type=submit]');
-const lockStorageKey = 'auth:login-lock';
+const lockStorageKey = 'signet:login-lock';
 let lockTimer = null;
 let loginWait = null;
 let showingWait = false;

@@ -1,11 +1,11 @@
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { config } from './config.mjs';
-import { createAuthInstance } from './auth.mjs';
-import { fail, send, sendError } from './responses.mjs';
+import { config } from './src/config.mjs';
+import { createSignetInstance } from './src/signet.mjs';
+import { fail, send, sendError } from './src/responses.mjs';
 
-const { getUser, handle, sweepExpired } = createAuthInstance({
+const { getUser, handle, sweepExpired } = createSignetInstance({
   dbPath: config.databaseFile,
 });
 

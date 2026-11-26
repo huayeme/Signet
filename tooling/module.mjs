@@ -2,21 +2,21 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import http from 'node:http';
 import test from 'node:test';
-import { createAuth } from 'node-session-authentication';
+import { createSignet } from 'node-signet';
 
-test('mounts auth alongside host routes in the same HTTP server', async t => {
-  const auth = createAuth({ dbPath: ':memory:' });
-  const otherAuth = createAuth({ dbPath: ':memory:' });
+test('mounts Signet alongside host routes in the same HTTP server', async t => {
+  const signet = createSignet({ dbPath: ':memory:' });
+  const otherSignet = createSignet({ dbPath: ':memory:' });
   const server = http.createServer(async (req, res) => {
     try {
-      if (await auth.handle(req, res)) return;
+      if (await signet.handle(req, res)) return;
       if (req.url === '/api/echo') {
         const chunks = [];
         for await (const chunk of req) chunks.push(chunk);
         return res.end(Buffer.concat(chunks));
       }
       res.setHeader('content-type', 'application/json');
-      res.end(JSON.stringify({ user: auth.getUser(req), otherUser: otherAuth.getUser(req) }));
+      res.end(JSON.stringify({ user: signet.getUser(req), otherUser: otherSignet.getUser(req) }));
     } catch (error) {
       res.writeHead(500);
       res.end(String(error));

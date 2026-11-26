@@ -1,5 +1,5 @@
 {
-  "name": "node-session-authentication",
+  "name": "node-signet",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -11,15 +11,10 @@
   "files": [
     "index.mjs",
     "index.d.mts",
-    "auth.mjs",
-    "config.mjs",
-    "db.mjs",
-    "login-signals.mjs",
-    "responses.mjs",
-    "security.mjs",
     "server.mjs",
+    "src/",
     "public/",
-    "docs/auth-api.md"
+    "docs/http-api.md"
   ],
   "engines": {
     "node": ">=22.5"

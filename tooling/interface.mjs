@@ -275,7 +275,7 @@ record('J Lockout', 'The locked account rejects the correct password and returns
   lockedApi.status === 429 && lockedApi.body.scope === 'account' && lockedApi.body.retryAfter > 0,
   JSON.stringify(lockedApi.body));
 resetRateLimits();
-await page.evaluate(() => sessionStorage.removeItem('auth:login-lock'));
+await page.evaluate(() => sessionStorage.removeItem('signet:login-lock'));
 
 /* ============ K. Long passwords are not truncated ============ */
 await page.reload();
