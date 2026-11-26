@@ -39,4 +39,17 @@ document.getElementById('logout').addEventListener('click', async event => {
   button.disabled = false;
 });
 
+document.getElementById('logout-all').addEventListener('click', async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  const res = await fetch('/api/logout-all', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'x-csrf-token': csrfToken() },
+  });
+  if (res.ok) return location.replace('/login.html');
+  show('Could not sign out everywhere. Refresh the page and try again.', 'error');
+  button.disabled = false;
+});
+
 load().catch(() => show('Could not load your profile. Refresh the page and try again.', 'error'));

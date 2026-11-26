@@ -67,6 +67,12 @@ export function openDatabase(file) {
         count    INTEGER NOT NULL,
         first_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS login_account_attempts (
+        username     TEXT    PRIMARY KEY,
+        failures     INTEGER NOT NULL,
+        first_at     INTEGER NOT NULL,
+        locked_until INTEGER NOT NULL DEFAULT 0
+      );
       CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
     `);
     return db;

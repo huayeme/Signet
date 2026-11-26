@@ -112,6 +112,32 @@ function recordFailure(username, ip) {
   return row?.locked_until ?? checkLocked(username, ip);
 }
 
+function accountLockedUntil(username) {
+  return db.prepare('SELECT locked_until FROM login_account_attempts WHERE username = ? AND locked_until > ?')
+    .get(username, now())?.locked_until ?? 0;
+}
+
+function recordAccountFailure(username) {
+  const t = now();
+  // Count every failure for this username regardless of source IP. An expired lock restarts the count.
+  const failures = 'CASE WHEN locked_until > 0 THEN 1 ELSE failures + 1 END';
+  const row = db.prepare(`INSERT INTO login_account_attempts (username, failures, first_at, locked_until)
+    VALUES (:username, 1, :t, CASE WHEN :max = 1 THEN :until ELSE 0 END)
+    ON CONFLICT(username) DO UPDATE SET
+      failures = ${failures},
+      first_at = CASE WHEN locked_until > 0 THEN :t ELSE first_at END,
+      locked_until = CASE WHEN (${failures}) >= :max THEN :until ELSE 0 END
+    WHERE locked_until <= :t
+    RETURNING locked_until`).get({
+    username, t, max: config.loginAccountMaxFailures, until: t + config.loginAccountLockMs,
+  });
+  return row?.locked_until ?? accountLockedUntil(username);
+}
+
+function clearAccountFailures(username) {
+  db.prepare('DELETE FROM login_account_attempts WHERE username = ?').run(username);
+}
+
 // Reserve a slot before bcrypt without holding a database lock during the check.
 // Expiry lets a crashed process relinquish its reservations.
 const loginReservationTtlMs = 15 * 60 * 1000;
@@ -168,7 +194,7 @@ function takeLoginIpSlot(ip) {
 function loginRateLimited(res, until, scope) {
   const retryAfter = Math.max(1, Math.ceil((until - now()) / 1000));
   res.setHeader('retry-after', retryAfter);
-  const subject = scope === 'account' ? 'Too many attempts for this account from this network' : 'Too many sign-in requests from this network';
+  const subject = scope === 'account' ? 'Too many sign-in attempts for this account' : 'Too many sign-in requests from this network';
   return sendJson(res, 429, {
     ok: false, message: `${subject}. Try again in ${retryAfter}s.`, retryAfter, scope,
   });
@@ -271,7 +297,42 @@ function readJson(req) {
   });
 }
 
-const clientIp = req => req.socket.remoteAddress || 'unknown';
+// Behind a reverse proxy (cloudflared), req.socket.remoteAddress is the proxy.
+// The tunnel injects CF-Connecting-IP; the port is bound to 127.0.0.1, so it is trustworthy.
+// IPv6 clients are keyed by /64: rotating the low 64 bits must not grant a fresh quota.
+function normalizeIp(raw) {
+  const addr = String(raw || '').trim();
+  if (!addr) return 'unknown';
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(addr);
+  if (mapped) return mapped[1];
+  if (!addr.includes(':')) return addr;
+
+  const clean = addr.split('%')[0];
+  const gap = clean.indexOf('::');
+  const head = gap === -1 ? clean : clean.slice(0, gap);
+  const tail = gap === -1 ? '' : clean.slice(gap + 2);
+  const groupsOf = (part, embed) => {
+    const groups = part ? part.split(':').filter(Boolean) : [];
+    const last = groups.at(-1);
+    if (embed && last && last.includes('.')) {
+      const [a, b, c, d] = last.split('.').map(Number);
+      groups.splice(-1, 1, ((a << 8) | b).toString(16), ((c << 8) | d).toString(16));
+    }
+    return groups;
+  };
+  const headGroups = groupsOf(head, gap === -1);
+  const tailGroups = groupsOf(tail, true);
+  const zeros = Math.max(0, 8 - headGroups.length - tailGroups.length);
+  const groups = [...headGroups, ...Array(zeros).fill('0'), ...tailGroups];
+  return `${groups.slice(0, 4).join(':')}::/64`;
+}
+
+const clientIp = req => {
+  const real = req.headers['cf-connecting-ip'];
+  if (typeof real === 'string' && real.trim()) return normalizeIp(real);
+  const addr = req.socket.remoteAddress || '';
+  return normalizeIp(addr.startsWith('::ffff:') ? addr.slice(7) : addr);
+};
 
 /* ---------------- Static files ---------------- */
 
@@ -383,6 +444,9 @@ async function handleLogin(req, res) {
   if (ipUntil) return rateLimited(ipUntil, 'ip');
   if (!account) return invalidCredentials();
 
+  const accountUntil = accountLockedUntil(account);
+  if (accountUntil) return rateLimited(accountUntil, 'account');
+
   const reservation = reserveLoginSlot(account, ip);
   if (reservation.until) return rateLimited(reservation.until, 'account');
 
@@ -398,11 +462,16 @@ async function handleLogin(req, res) {
     releaseLoginSlot(reservation.id);
     throw error;
   }
+  if (!matched) {
+    const lockUntil = recordAccountFailure(account);
+    if (lockUntil) return rateLimited(lockUntil, 'account');
+  }
   if (until) return rateLimited(until, 'account');
   if (!matched) return invalidCredentials();
   const sid = writeTransaction(() => {
     const sid = createSession(user.id);
     recordLoginEvent(occurredAt, account, ip, 'success');
+    clearAccountFailures(account);
     return sid;
   });
   const csrf = issueCsrfCookie(res);
@@ -422,6 +491,18 @@ async function handleLogout(req, res) {
     `${config.csrfCookie}=; Path=/; Max-Age=0${config.cookieSecure ? '; Secure' : ''}`,
   ]);
   return sendJson(res, 200, { ok: true });
+}
+
+async function handleLogoutAll(req, res) {
+  if (!checkCsrf(req)) return fail(res, 403, "CSRF check failed. Refresh the page and try again.");
+  const user = currentUser(req);
+  if (!user) return fail(res, 401, "Sign in first.");
+  const { changes } = writeTransaction(() => db.prepare("DELETE FROM sessions WHERE user_id = ?").run(user.id));
+  res.setHeader("set-cookie", [
+    cookie(config.sessionCookie, "", { maxAge: 0 }),
+    `${config.csrfCookie}=; Path=/; Max-Age=0${config.cookieSecure ? "; Secure" : ""}`,
+  ]);
+  return sendJson(res, 200, { ok: true, revoked: changes });
 }
 
 async function handleMe(req, res) {
@@ -454,7 +535,7 @@ async function handleDebugReset(req, res) {
   // Test only: reset rate limits so tests do not interfere with one another.
   if (process.env.AUTH_DEMO_TEST !== '1') return fail(res, 404, 'Endpoint not found.');
   writeTransaction(() => {
-    db.exec('DELETE FROM login_account_ip_attempts; DELETE FROM login_account_ip_pending');
+    db.exec('DELETE FROM login_account_ip_attempts; DELETE FROM login_account_ip_pending; DELETE FROM login_account_attempts');
   });
   db.prepare('DELETE FROM login_ip_attempts WHERE ip = ?').run(clientIp(req));
   clearRegisterQuota(clientIp(req));
@@ -467,6 +548,7 @@ const apiRoutes = {
   '/api/login': { POST: handleLogin },
   '/api/register': { POST: handleRegister },
   '/api/logout': { POST: handleLogout },
+  '/api/logout-all': { POST: handleLogoutAll },
   '/api/debug/reset-attempts': { POST: handleDebugReset },
 };
 

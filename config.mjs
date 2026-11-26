@@ -35,6 +35,10 @@ export const config = {
   loginIpWindowMs: 60 * 1000,
   loginIpMax: 60,
 
+  // Lock an account after this many failures from any source IP. Independent of the per-account-per-IP limit.
+  loginAccountMaxFailures: int('AUTH_DEMO_LOGIN_ACCOUNT_MAX_FAILURES', 15),
+  loginAccountLockMs: int('AUTH_DEMO_LOGIN_ACCOUNT_LOCK_MIN', 60) * 60 * 1000,
+
   // Limit the number of registrations per IP within the configured window.
   registerWindowMs: int('AUTH_DEMO_REGISTER_WINDOW_MIN', 60) * 60 * 1000,
   registerMaxPerWindow: int('AUTH_DEMO_REGISTER_MAX', 10),
