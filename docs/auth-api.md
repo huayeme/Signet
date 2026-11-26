@@ -16,7 +16,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 export interface User {
   id: number;
   username: string;
-  createdAt: number; // Unix 时间戳，毫秒
+  createdAt: number; // Unix timestamp in milliseconds
 }
 
 export function createAuth(options: { dbPath: string }): {
@@ -73,7 +73,7 @@ async function dispatch(req, res) {
 ```js
 async function signIn(username, password) {
   const session = await fetch('/api/me');
-  if (!session.ok) throw new Error('无法获取会话状态');
+  if (!session.ok) throw new Error('Unable to fetch session status.');
   const { csrfToken } = await session.json();
   const response = await fetch('/api/login', {
     method: 'POST',

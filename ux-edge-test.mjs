@@ -64,7 +64,7 @@ const nameCases = [
   ['33 characters', 'a'.repeat(33), false],
   ['with spaces', 'a b c', false],
   ['with markup characters', 'ab<script>', false],
-  ['with CJK characters', '\u90ED\u5C0F\u6797', false],
+  ['with non-ASCII characters', '\u3042\u3044\u3046', false],
   ['with periods and hyphens', `a.b-c_${tag.slice(-3)}`, true],
   ['with an @ sign', 'ab@cd', false],
 ];
@@ -82,7 +82,7 @@ record('Leading and trailing whitespace is removed from usernames', r1.status ==
 const pwdCases = [
   ['exactly 8 characters', 'Zq7Lm2Pk', true],
   ['7 characters', 'Abc1234', false],
-  ['with CJK characters', '\u4E2D\u6587\u5BC6\u7801\u6D4B\u8BD5\u4E2D\u6587', false],
+  ['with non-ASCII characters', '\u3042\u3044\u3046\u3048\u304A\u304B\u304D\u304F', false],
   ['with spaces', 'Abc 1234', false],
   ['with ASCII symbols', 'Zq7!m2@P', true],
   ['common weak password', 'password1', false],

@@ -90,7 +90,7 @@ const invalid = [
   ['Digits only', '12345678', 'only digits'],
   ['Repeated characters', 'aaaaaaaa', 'repeat a single character'],
   ['Common weak password', 'password1', 'too common'],
-  ['Non-ASCII input', '\u4E2D\u6587\u5BC6\u7801\u6D4B\u8BD5\u4E2D\u6587', 'Use only ASCII'],
+  ['Non-ASCII input', '\u3042\u3044\u3046\u3048\u304A\u304B\u304D\u304F', 'Use only ASCII'],
   ['Contains spaces', 'Abc 1234', 'Use only ASCII'],
 ];
 for (const [index, [label, value, expect]] of invalid.entries()) {
@@ -110,11 +110,11 @@ for (const [index, [label, value, expect]] of invalid.entries()) {
 }
 
 // Usernames allow periods, underscores, and hyphens, but not non-ASCII characters or internal spaces.
-await page.fill('#register-form [name=username]', '\u90ED\u5C0F\u6797');
+await page.fill('#register-form [name=username]', '\u3042\u3044\u3046');
 await page.fill('#register-form [name=password]', pass);
 await page.fill('#register-form [name=confirm]', pass);
 await page.click('#register-form button[type=submit]');
-record('C Username', 'The browser rejects a CJK username', (await page.textContent('#register-message')).includes('letters, numbers'),
+record('C Username', 'The browser rejects a non-ASCII username', (await page.textContent('#register-message')).includes('letters, numbers'),
   await page.textContent('#register-message'));
 
 // A 100-character ASCII password is within the 128-character limit.
@@ -159,7 +159,7 @@ record('E Strength', 'A 12-character mixed password is rated Strong', (await pag
 await shot(page, '04-strength-strong');
 await page.fill('#register-form [name=password]', '12345678');
 record('E Strength', 'Digits-only passwords show immediate feedback', (await page.textContent('#strength')).includes('only digits'));
-await page.fill('#register-form [name=password]', '\u4E2D\u6587\u5BC6\u7801\u6D4B\u8BD5\u4E2D\u6587');
+await page.fill('#register-form [name=password]', '\u3042\u3044\u3046\u3048\u304A\u304B\u304D\u304F');
 record('E Strength', 'Non-ASCII passwords show the ASCII requirement', (await page.textContent('#strength')).includes('ASCII'),
   (await page.textContent('#strength')).trim());
 

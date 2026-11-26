@@ -178,12 +178,12 @@ check('Long passwords are not truncated; a short prefix cannot sign in', longChe
 const rejected = await page.evaluate(async () => {
   const token = document.cookie.split('; ').find(x => x.startsWith('csrf='))?.slice(5);
   const headers = { 'content-type': 'application/json', 'x-csrf-token': token };
-  const badName = await fetch('/api/register', { method: 'POST', headers, body: JSON.stringify({ username: '\u90ED\u5C0F\u6797', password: 'Secret1234' }) });
-  const badPass = await fetch('/api/register', { method: 'POST', headers, body: JSON.stringify({ username: 'cnpass' + Date.now().toString(36), password: '\u4E2D\u6587\u5BC6\u7801\u6D4B\u8BD5\u4E2D\u6587' }) });
+  const badName = await fetch('/api/register', { method: 'POST', headers, body: JSON.stringify({ username: '\u3042\u3044\u3046', password: 'Secret1234' }) });
+  const badPass = await fetch('/api/register', { method: 'POST', headers, body: JSON.stringify({ username: 'nonascii' + Date.now().toString(36), password: '\u3042\u3044\u3046\u3048\u304A\u304B\u304D\u304F' }) });
   return { name: badName.status, pass: badPass.status, nameBody: await badName.json(), passBody: await badPass.json() };
 });
-check('A CJK username is rejected', rejected.name === 400, `${rejected.name} ${rejected.nameBody.message ?? ''}`);
-check('A CJK password is rejected', rejected.pass === 400, `${rejected.pass} ${rejected.passBody.message ?? ''}`);
+check('A non-ASCII username is rejected', rejected.name === 400, `${rejected.name} ${rejected.nameBody.message ?? ''}`);
+check('A non-ASCII password is rejected', rejected.pass === 400, `${rejected.pass} ${rejected.passBody.message ?? ''}`);
 
 await browser.close();
 

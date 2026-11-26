@@ -56,7 +56,7 @@
 ```bash
 npm install
 npm start
-# 打开 http://127.0.0.1:53001
+# Open http://127.0.0.1:53001
 ```
 
 数据存 `data/auth-demo.db`（已 gitignore），删掉即可重置。
@@ -78,11 +78,11 @@ AUTH_DEMO_TEST=1 npm start
 另开一个终端：
 
 ```bash
-npm run verify      # 基础端到端，22 项
-npm run test:ux     # 浏览器体验实测，66 项
-npm run test:edge   # 边界与异常，30 项
-npm run test:security  # 安全回归，11 项
-npm run shot        # 可选：生成登录页与个人中心截图
+npm run verify      # Basic end-to-end checks (22)
+npm run test:ux     # Browser UX checks (66)
+npm run test:edge   # Edge cases and errors (30)
+npm run test:security  # Security regression checks (11)
+npm run shot        # Optional: capture login and profile screenshots
 ```
 
 脚本使用本机已安装的 Chrome（Playwright `channel: 'chrome'`），截图与结果写入 `data/ux/`（已 gitignore，不入库）。服务不在默认端口时用 `BASE` 指定，例如 `$env:BASE='http://127.0.0.1:53003'`；若服务使用了自定义 `AUTH_DEMO_DB`，测试终端也要设置同一个值。
