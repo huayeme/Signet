@@ -31,10 +31,10 @@ async function runWithService(suite) {
     try {
       const url = await new Promise((resolve, reject) => {
         lines.on('line', line => {
-          const match = /^Authentication service listening at (http:\/\/127\.0\.0\.1:\d+)$/.exec(line);
+          const match = /^Signet listening at (http:\/\/127\.0\.0\.1:\d+)$/.exec(line);
           if (match) resolve(match[1]);
         });
-        closed.then(([code, signal]) => reject(new Error(`Authentication service exited with ${signal ?? code}.`)), reject);
+        closed.then(([code, signal]) => reject(new Error(`Signet exited with ${signal ?? code}.`)), reject);
       });
       await run([`tooling/${suite}.mjs`], { ...env, AUTH_VERIFICATION_URL: url, AUTH_VERIFICATION_DB: db });
     } finally {

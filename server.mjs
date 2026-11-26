@@ -82,6 +82,6 @@ const sweep = setInterval(sweepExpired, 60 * 60 * 1000);
 sweep.unref();
 
 server.listen(config.port, config.host, () => {
-  console.log(`Authentication service listening at http://${config.host}:${server.address().port}`);
+  console.log(`Signet listening at http://${config.host}:${server.address().port}`);
   console.log(`Database: ${config.databaseFile}`);
 });

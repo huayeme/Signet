@@ -1,6 +1,6 @@
-# Node.js 密码认证与会话管理
+# Signet
 
-为 Node.js HTTP 应用提供账号注册、密码登录和服务端会话管理。认证数据保存在 SQLite 中；浏览器通过 `HttpOnly` Cookie 携带会话标识。可通过 `createAuth()` 接入现有服务，也可独立运行，使用自带的注册、登录和个人资料页面。
+Signet 为 Node.js HTTP 应用提供账号注册、密码登录和服务端会话管理。认证数据保存在 SQLite 中；浏览器通过 `HttpOnly` Cookie 携带会话标识。可通过 `createAuth()` 接入现有服务，也可独立运行，使用自带的注册、登录和个人资料页面。
 
 ## 运行服务
 

@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Password and server-side session authentication for Node.js HTTP servers",
+  "description": "Signet: password authentication and server-side sessions for Node.js HTTP servers",
   "exports": {
     "types": "./index.d.mts",
     "import": "./index.mjs"
