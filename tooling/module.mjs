@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import http from 'node:http';
 import test from 'node:test';
 import { createSignet } from 'node-signet';
+import { config } from '../src/config.mjs';
 
 test('mounts Signet alongside host routes in the same HTTP server', async t => {
   const signet = createSignet({ dbPath: ':memory:' });
@@ -101,10 +102,11 @@ test('single-site setup, password-only login, and session rotation', async t => 
   t.after(() => new Promise(resolve => server.close(resolve)));
   await once(server, 'listening');
   const url = `http://127.0.0.1:${server.address().port}`;
-  function client() {
+  function client(ip) {
     const cookies = new Map();
     return async (path, data, { csrf = true } = {}) => {
       const headers = { cookie: [...cookies].map(([name, value]) => `${name}=${value}`).join('; ') };
+      if (ip) headers['cf-connecting-ip'] = ip;
       if (data !== undefined) headers['content-type'] = 'application/json';
       if (csrf && cookies.has('csrf')) headers['x-csrf-token'] = cookies.get('csrf');
       const response = await fetch(url + path, {
@@ -157,4 +159,24 @@ test('single-site setup, password-only login, and session rotation', async t => 
   assert.equal((await peer('/protected')).status, 401);
   assert.equal((await peer('/api/login', { password })).status, 401);
   assert.equal((await peer('/api/login', { password: newPassword })).status, 200);
+
+  // Simulate distinct client addresses forwarded by a trusted local proxy.
+  const originalProxies = config.trustedProxies;
+  config.trustedProxies = [{ network: 0x7f000001, bits: 32 }];
+  t.after(() => { config.trustedProxies = originalProxies; });
+  const blocked = client('192.0.2.1');
+  await blocked('/api/me');
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const response = await blocked('/api/login', { password: 'wrong' });
+    assert.equal(response.status, attempt === 4 ? 429 : 401);
+  }
+  for (let index = 2; index <= 12; index++) {
+    const other = client(`192.0.2.${index}`);
+    await other('/api/me');
+    assert.equal((await other('/api/login', { password: 'wrong' })).status, 401);
+  }
+  assert.equal((await blocked('/api/login', { password: newPassword })).status, 429);
+  const unaffected = client('192.0.2.13');
+  await unaffected('/api/me');
+  assert.equal((await unaffected('/api/login', { password: newPassword })).status, 200);
 });

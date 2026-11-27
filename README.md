@@ -123,7 +123,7 @@ npm start
 
 - 用户名为 3–32 个 ASCII 字母、数字、下划线、句点或连字符；密码默认允许 8–128 个可见 ASCII 字符（不含空格），并拒绝常见弱口令、纯数字和单一字符重复。
 - 密码使用 SHA-256 预哈希和 bcrypt 存储。服务端支持撤销当前会话或账号的全部会话，并校验写入请求的 CSRF 令牌。
-- 登录失败分别按账号与来源地址组合、账号跨来源累计计数；每个来源每分钟最多提交 60 次登录请求。注册按来源地址限制频率，IPv6 来源按 `/64` 归组。
+- 登录失败按账号与来源地址组合计数；仅多账号模式额外按账号跨来源累计锁定。每个来源每分钟最多提交 60 次登录请求。注册按来源地址限制频率，IPv6 来源按 `/64` 归组。
 
 ## 配置
 
@@ -143,8 +143,8 @@ npm start
 | `SIGNET_LOGIN_WINDOW_SEC` | `900` | 账号与来源地址组合的失败计数窗口（秒） |
 | `SIGNET_LOGIN_MAX_FAILURES` | `5` | 每个组合在计数窗口内的失败上限 |
 | `SIGNET_LOGIN_LOCK_MIN` | `5` | 每个组合的限流时长（分钟） |
-| `SIGNET_LOGIN_ACCOUNT_MAX_FAILURES` | `15` | 同一账号跨来源累计失败上限 |
-| `SIGNET_LOGIN_ACCOUNT_LOCK_MIN` | `60` | 账号跨来源限流时长（分钟） |
+| `SIGNET_LOGIN_ACCOUNT_MAX_FAILURES` | `15` | 仅多账号模式：同一账号跨来源累计失败上限 |
+| `SIGNET_LOGIN_ACCOUNT_LOCK_MIN` | `60` | 仅多账号模式：账号跨来源锁定时长（分钟） |
 | `SIGNET_REGISTER_MAX` | `10` | 每个来源在窗口内可创建的账号数 |
 | `SIGNET_REGISTER_WINDOW_MIN` | `60` | 注册计数窗口（分钟） |
 | `SIGNET_MAX_BODY_BYTES` | `8192` | 请求体大小上限（字节） |

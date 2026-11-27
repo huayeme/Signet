@@ -412,7 +412,6 @@ export function createSignetInstance({ dbPath, mode = 'multi' }) {
         .run(newHash, session.id, hash);
       if (!changes) return null;
       db.prepare('DELETE FROM sessions WHERE user_id = ?').run(session.id);
-      clearAccountFailures(owner);
       return createSession(session.id);
     });
     if (!sid) return fail(res, 401, 'Sign in again.');
@@ -489,8 +488,11 @@ export function createSignetInstance({ dbPath, mode = 'multi' }) {
     if (ipUntil) return rateLimited(ipUntil, 'ip');
     if (!account) return invalidCredentials();
 
-    const accountUntil = accountLockedUntil(account);
-    if (accountUntil) return rateLimited(accountUntil, 'account');
+    // In single mode, a source can only lock out its own address group.
+    if (!single) {
+      const accountUntil = accountLockedUntil(account);
+      if (accountUntil) return rateLimited(accountUntil, 'account');
+    }
 
     const reservation = reserveLoginSlot(account, ip);
     if (reservation.until) return rateLimited(reservation.until, 'account');
@@ -507,7 +509,7 @@ export function createSignetInstance({ dbPath, mode = 'multi' }) {
       releaseLoginSlot(reservation.id);
       throw error;
     }
-    if (!matched) {
+    if (!single && !matched) {
       const lockUntil = recordAccountFailure(account);
       if (lockUntil) return rateLimited(lockUntil, 'account');
     }
@@ -520,7 +522,7 @@ export function createSignetInstance({ dbPath, mode = 'multi' }) {
       }
       const sid = createSession(user.id);
       recordLoginEvent(occurredAt, account, ip, 'success');
-      clearAccountFailures(account);
+      if (!single) clearAccountFailures(account);
       return sid;
     });
     if (!sid) return invalidCredentials();
