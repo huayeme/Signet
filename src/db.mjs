@@ -9,6 +9,10 @@ export function openDatabase(file) {
   db.exec('PRAGMA journal_mode = WAL');
   db.exec('PRAGMA foreign_keys = ON');
   db.exec(`
+    CREATE TABLE IF NOT EXISTS signet_mode (
+      id   INTEGER PRIMARY KEY CHECK (id = 1),
+      mode TEXT NOT NULL CHECK (mode IN ('multi', 'single'))
+    );
     CREATE TABLE IF NOT EXISTS users (
       id           INTEGER PRIMARY KEY AUTOINCREMENT,
       username     TEXT    NOT NULL UNIQUE,

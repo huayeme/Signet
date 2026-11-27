@@ -7,12 +7,32 @@ import {
 } from './security.mjs';
 import { fail, sendError, sendJson } from './responses.mjs';
 
-export function createSignetInstance({ dbPath }) {
+export function createSignetInstance({ dbPath, mode = 'multi' }) {
   if (typeof dbPath !== 'string' || !dbPath.trim()) throw new TypeError('dbPath must be a non-empty string.');
-  // Match bcrypt cost for unknown usernames without asynchronous initialization.
-  const fallbackPasswordHash = hashPasswordSync(newSessionId());
+  if (mode !== 'multi' && mode !== 'single') throw new TypeError('mode must be multi or single.');
+  const single = mode === 'single';
+  const owner = 'site-owner';
   const db = openDatabase(dbPath);
   const now = () => Date.now();
+  const setupRequired = () => !db.prepare('SELECT 1 FROM users LIMIT 1').get();
+  try {
+    writeTransaction(() => {
+      const stored = db.prepare('SELECT mode FROM signet_mode WHERE id = 1').get();
+      if (stored && stored.mode !== mode) throw new Error('Signet database mode does not match; use a separate database.');
+      if (!stored) {
+        if (single && !setupRequired()) throw new Error('Single mode requires a fresh Signet database.');
+        db.prepare('INSERT INTO signet_mode (id, mode) VALUES (1, ?)').run(mode);
+      }
+    });
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+  // Match bcrypt cost for unknown usernames without asynchronous initialization.
+  const fallbackPasswordHash = hashPasswordSync(newSessionId());
+  let setupCode = single && setupRequired() ? newSessionId() : null;
+  const setupExpiresAt = now() + 15 * 60 * 1000;
+  if (setupCode) console.error(`Signet one-time setup code (valid for 15 minutes): ${setupCode}`);
 
   /* ---------------- Cookie ---------------- */
 
@@ -212,6 +232,13 @@ export function createSignetInstance({ dbPath }) {
     return sid;
   }
 
+  function issueSessionCookies(res, sid) {
+    res.setHeader('set-cookie', [
+      cookie(config.sessionCookie, sid, { maxAge: config.sessionTtlMs }),
+      `${config.csrfCookie}=${newSessionId()}; Path=/; SameSite=Lax${config.cookieSecure ? '; Secure' : ''}`,
+    ]);
+  }
+
   function currentSession(req) {
     const sid = parseCookies(req.headers.cookie || '')[config.sessionCookie];
     if (!sid) return null;
@@ -326,7 +353,75 @@ export function createSignetInstance({ dbPath }) {
 
   /* ---------------- Routes ---------------- */
 
+  async function handleSetup(req, res) {
+    if (!checkCsrf(req)) return fail(res, 403, 'CSRF check failed. Refresh the page and try again.');
+    if (!setupRequired()) return fail(res, 409, 'Setup is already complete.');
+    const ipUntil = takeLoginIpSlot(clientIp(req));
+    if (ipUntil) return loginRateLimited(res, ipUntil, 'ip');
+    const { code, password } = (await readJson(req)) ?? {};
+    if (!setupCode || now() >= setupExpiresAt || typeof code !== 'string' || !timingSafeEqual(code, setupCode)) {
+      return fail(res, 401, 'Invalid or expired setup code.');
+    }
+    const error = validatePassword(password);
+    if (error) return fail(res, 400, error);
+
+    const hash = await hashPassword(password);
+    const result = writeTransaction(() => {
+      if (!setupRequired()) return null;
+      if (now() >= setupExpiresAt) return { expired: true };
+      const { lastInsertRowid: id } = db.prepare('INSERT INTO users (username, password_hash, created_at) VALUES (?, ?, ?)')
+        .run(owner, hash, now());
+      return { id, sid: createSession(id) };
+    });
+    if (!result) return fail(res, 409, 'Setup is already complete.');
+    if (result.expired) return fail(res, 401, 'Invalid or expired setup code.');
+    setupCode = null;
+    issueSessionCookies(res, result.sid);
+    return sendJson(res, 201, { ok: true, user: { id: result.id, username: owner } });
+  }
+
+  async function handlePasswordChange(req, res) {
+    if (!checkCsrf(req)) return fail(res, 403, 'CSRF check failed. Refresh the page and try again.');
+    const session = currentSession(req);
+    if (!session) return fail(res, 401, 'Sign in first.');
+    const ip = clientIp(req);
+    const ipUntil = takeLoginIpSlot(ip);
+    if (ipUntil) return loginRateLimited(res, ipUntil, 'ip');
+    const { currentPassword, newPassword } = (await readJson(req)) ?? {};
+    const error = validatePassword(newPassword);
+    if (error) return fail(res, 400, error);
+    const { password_hash: hash } = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(session.id);
+
+    const reservation = reserveLoginSlot(owner, ip);
+    if (reservation.until) return loginRateLimited(res, reservation.until, 'account');
+    let matched, until;
+    try {
+      matched = typeof currentPassword === 'string' && await verifyPassword(currentPassword, hash);
+      until = finishLoginSlot(reservation.id, owner, ip, matched);
+    } catch (error) {
+      releaseLoginSlot(reservation.id);
+      throw error;
+    }
+    if (until) return loginRateLimited(res, until, 'account');
+    if (!matched) return fail(res, 401, 'Incorrect current password.');
+
+    const newHash = await hashPassword(newPassword);
+    const sid = writeTransaction(() => {
+      if (!currentSession(req)) return null;
+      const { changes } = db.prepare('UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ?')
+        .run(newHash, session.id, hash);
+      if (!changes) return null;
+      db.prepare('DELETE FROM sessions WHERE user_id = ?').run(session.id);
+      clearAccountFailures(owner);
+      return createSession(session.id);
+    });
+    if (!sid) return fail(res, 401, 'Sign in again.');
+    issueSessionCookies(res, sid);
+    return sendJson(res, 200, { ok: true });
+  }
+
   async function handleRegister(req, res) {
+    if (single) return fail(res, 404, 'Registration is disabled.');
     if (!checkCsrf(req)) return fail(res, 403, 'CSRF check failed. Refresh the page and try again.');
 
     const ip = clientIp(req);
@@ -379,7 +474,7 @@ export function createSignetInstance({ dbPath }) {
 
     const { username, password } = (await readJson(req)) ?? {};
     const ip = clientIp(req);
-    const account = validateUsername(username) ? null : username.trim();
+    const account = single ? owner : validateUsername(username) ? null : username.trim();
     const recordFailureEvent = result => writeTransaction(() => recordLoginEvent(occurredAt, account, ip, result));
     const rateLimited = (until, scope) => {
       recordFailureEvent(scope === 'ip' ? 'ip_rate_limited' : 'account_rate_limited');
@@ -387,7 +482,7 @@ export function createSignetInstance({ dbPath }) {
     };
     const invalidCredentials = () => {
       recordFailureEvent('invalid_credentials');
-      return fail(res, 401, 'Incorrect username or password.');
+      return fail(res, 401, single ? 'Incorrect password.' : 'Incorrect username or password.');
     };
 
     const ipUntil = takeLoginIpSlot(ip);
@@ -405,7 +500,7 @@ export function createSignetInstance({ dbPath }) {
       user = db.prepare('SELECT id, username, password_hash FROM users WHERE username = ?').get(account);
       // Use the same bcrypt cost and rate limit for unknown usernames.
       const hash = user?.password_hash ?? fallbackPasswordHash;
-      const verified = await verifyPassword(String(password ?? ''), hash);
+      const verified = await verifyPassword(single && typeof password !== 'string' ? '' : String(password ?? ''), hash);
       matched = Boolean(user && verified);
       until = finishLoginSlot(reservation.id, account, ip, matched);
     } catch (error) {
@@ -419,16 +514,17 @@ export function createSignetInstance({ dbPath }) {
     if (until) return rateLimited(until, 'account');
     if (!matched) return invalidCredentials();
     const sid = writeTransaction(() => {
+      // A password change can commit while bcrypt is checking the old password.
+      if (single && !db.prepare('SELECT 1 FROM users WHERE id = ? AND password_hash = ?').get(user.id, user.password_hash)) {
+        return null;
+      }
       const sid = createSession(user.id);
       recordLoginEvent(occurredAt, account, ip, 'success');
       clearAccountFailures(account);
       return sid;
     });
-    const csrf = issueCsrfCookie(res);
-    res.setHeader('set-cookie', [
-      cookie(config.sessionCookie, sid, { maxAge: config.sessionTtlMs }),
-      `${config.csrfCookie}=${csrf}; Path=/; SameSite=Lax${config.cookieSecure ? '; Secure' : ''}`,
-    ]);
+    if (!sid) return invalidCredentials();
+    issueSessionCookies(res, sid);
     return sendJson(res, 200, { ok: true, user: { id: user.id, username: user.username } });
   }
 
@@ -462,6 +558,7 @@ export function createSignetInstance({ dbPath }) {
       ok: true,
       user,
       csrfToken: csrf,
+      ...(single ? { setupRequired: setupRequired() } : {}),
     });
   }
 
@@ -478,6 +575,10 @@ export function createSignetInstance({ dbPath }) {
     '/api/register': { POST: handleRegister },
     '/api/logout': { POST: handleLogout },
     '/api/logout-all': { POST: handleLogoutAll },
+    ...(single ? {
+      '/api/setup': { POST: handleSetup },
+      '/api/password': { POST: handlePasswordChange },
+    } : {}),
   };
 
   const sweepIntervalMs = 60 * 60 * 1000;

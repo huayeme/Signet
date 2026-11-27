@@ -6,7 +6,7 @@ export interface User {
   createdAt: number;
 }
 
-export function createSignet(options: { dbPath: string }): {
+export function createSignet(options: { dbPath: string; mode?: 'multi' | 'single' }): {
   handle(req: IncomingMessage, res: ServerResponse): Promise<boolean>;
   getUser(req: IncomingMessage): User | null;
 };

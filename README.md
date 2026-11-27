@@ -1,6 +1,6 @@
 # Signet 接入与部署指南
 
-Signet 为 Node.js HTTP 应用提供账号注册、密码登录和服务端会话管理。账号与会话保存在 SQLite 中，浏览器通过 Cookie 保持登录。
+Signet 为 Node.js HTTP 应用提供密码登录和服务端会话管理。默认支持多账号注册；嵌入时也可选择不开放注册的单人模式。账号与会话保存在 SQLite 中，浏览器通过 Cookie 保持登录。
 
 - **已有主站？** 将 Signet 嵌入主站进程，继续使用主站的页面、域名和 HTTPS。无需另起认证服务。
 - **想直接使用注册和登录页面？** 独立运行 Signet，使用自带的注册、登录与个人资料页面。
@@ -54,6 +54,20 @@ server.listen(3000, '127.0.0.1');
 
 `handle()` 返回 `true` 表示 Signet 已发送响应；返回 `false` 时，请继续执行主站路由。模块支持 ESM，并附带 TypeScript 类型声明。
 
+### 单人站点
+
+使用独立、持久的数据库路径；同一个数据库不能切换模式。单人部署只运行一个 Signet 实例。
+
+```js
+const signet = createSignet({ dbPath: './data/site-auth.db', mode: 'single' });
+```
+
+1. 页面先调用 `GET /api/me`，读取 `setupRequired` 和 `csrfToken`。未设置密码时显示初始化向导。Signet 启动时把一次性安装码打印到服务端终端（标准错误），15 分钟内有效；超时且尚未完成时，重启服务可重新生成。不要公开该日志，服务端也不要通过接口返回安装码。
+2. 用户手动输入安装码、设置站点密码，提交 `POST /api/setup`。成功后安装码失效，当前浏览器自动登录。用户不需要填写用户名，返回的 `username` 是内部名称 `site-owner`。
+3. 设置完成后，只凭站点密码登录；在设置里提交当前密码和新密码即可改密。改密会撤销全部旧会话，并给当前浏览器换发会话。初始化、登录和改密成功后，下一次写入前重新读取 `/api/me` 获取换发的 CSRF 令牌。
+
+Signet 只负责鉴权；主站自行提供向导页面、模型 API 配置，并用 `getUser()` 保护聊天、工作区等 HTTP 接口及 WebSocket 升级请求。`setupRequired: false` 只代表站点密码已设置，不代表主站向导已完成。
+
 ## 独立运行
 
 在 Signet 仓库目录运行：
@@ -76,7 +90,7 @@ npm start
 
 默认按连接对端地址限流。若反向代理会覆盖客户端传入的 `CF-Connecting-IP`，并写入真实来源地址，可用 `SIGNET_TRUSTED_PROXIES` 只信任该代理的 IPv4 地址或网段。未配置时，同一代理后的用户可能共用来源地址额度。
 
-上线后从浏览器打开 HTTPS 地址，注册并登录，刷新后确认仍保持登录；退出后确认受保护的页面或接口恢复到未登录状态。升级时继续使用原数据库路径，以保留账号与会话。
+上线后从浏览器打开 HTTPS 地址，完成注册或单人初始化，刷新后确认仍保持登录；退出后确认受保护的页面或接口恢复到未登录状态。升级时继续使用原数据库路径，以保留账号与会话。
 
 ## HTTP API
 
@@ -94,6 +108,16 @@ npm start
 - 成功响应包含 `ok: true`；错误响应包含 `ok: false` 和 `message`。`/api/me` 和 `/api/profile` 返回的非空 `user` 包含 `id`、`username`、`createdAt`。
 - CSRF 校验失败返回 `403`，无效 JSON 返回 `400`，请求体超限返回 `413`。认证路径使用不支持的方法时返回 `405`，并在 `Allow` 中列出支持的方法。
 - 限流响应 `429` 同时返回 `Retry-After` 响应头和 JSON 字段 `retryAfter`，单位为秒。登录限流另含 `scope`：`account` 表示账号或账号与来源地址组合，`ip` 表示来源地址。
+
+### 单人模式差异
+
+| 方法与路径 | 请求体 | 成功响应 | 业务错误 |
+| --- | --- | --- | --- |
+| `GET /api/me` | 无 | 额外返回布尔值 `setupRequired` | — |
+| `POST /api/setup` | `{ code, password }` | `201 { ok, user }`，设置会话 Cookie | `400` 密码不合规、`401` 安装码无效或过期、`409` 已初始化、`429` 限流 |
+| `POST /api/login` | `{ password }` | 同上方多账号登录响应 | `401` 密码错误、`429` 限流 |
+| `POST /api/password` | `{ currentPassword, newPassword }` | `200 { ok }`，换发会话 Cookie | `400` 新密码不合规、`401` 未登录或当前密码错误、`429` 限流 |
+| `POST /api/register` | — | 不开放 | `404` |
 
 ## 账号与会话
 
